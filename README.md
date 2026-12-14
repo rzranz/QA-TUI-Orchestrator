@@ -1,4 +1,4 @@
-# QA-TUI-Orchestrator
+# QA-TUI-Orchestrator V.1
 
 A terminal-based Quality Assurance orchestrator built with Python and Textual. `QA-TUI-Orchestrator` unifies authenticated web reconnaissance, live manual browser recording, AI-driven edge-case test synthesis, automated Playwright/pytest regression, data-driven API/UI scenario runners, guarded `k6` load testing, and multi-sheet Excel reporting into a single keyboard-driven workspace.
 
