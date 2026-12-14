@@ -1,0 +1,696 @@
+import argparse
+import asyncio
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import re
+from urllib.parse import urlparse
+
+from playwright.async_api import async_playwright
+
+from src.models import AuthMode, BugItem, ReconReport, TestCaseItem, TestStatus
+from src.workers.recon_worker import (
+    SESSION_STORAGE_PATH,
+    is_ignored_console_error,
+    is_ignored_network_entry,
+    is_ignored_network_error,
+    load_session_storage,
+)
+
+OUTPUT_DIR = Path("output")
+SESSION_PATH = OUTPUT_DIR / "session.json"
+RAW_FINDINGS_PATH = OUTPUT_DIR / "raw_findings.json"
+EVIDENCE_DIR = OUTPUT_DIR / "evidence"
+
+EXTERNAL_PROTOCOL_HOSTS = ("wa.me", "whatsapp.com")
+ALLOWED_WEB_SCHEMES = frozenset({"http", "https", "about", ""})
+FORM_ELEMENT_TAGS = frozenset({"input", "textarea", "select"})
+ELEMENT_DESCRIPTOR_PATTERN = re.compile(r"^([a-zA-Z0-9_-]+)\[(.*)\]$", re.DOTALL)
+
+RECORDER_INIT_SCRIPT = """
+(() => {
+    if (window.__qaRecorderAttached) return;
+    window.__qaRecorderAttached = true;
+
+    function describeElement(el) {
+        if (!el) return 'unknown element';
+        const tag = el.tagName ? el.tagName.toLowerCase() : 'element';
+        const labelEl = el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : el.closest('label');
+        const labelText = labelEl ? (labelEl.textContent || '').trim().replace(/\\s+/g, ' ') : '';
+        const inputType = (el.getAttribute && el.getAttribute('type') || '').toLowerCase();
+        const isButtonInput = tag === 'input' && (inputType === 'submit' || inputType === 'button' || inputType === 'reset');
+        const text = (tag === 'textarea' || tag === 'select' || (tag === 'input' && !isButtonInput))
+            ? ''
+            : (el.textContent || el.value || '').trim().replace(/\\s+/g, ' ').slice(0, 50);
+        const aria = el.getAttribute && (el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('name'));
+        const descriptor = labelText || aria || text || el.id || tag;
+        return `${tag}[${descriptor}]`;
+    }
+
+    document.addEventListener('click', (event) => {
+        const rawTarget = event.target;
+        const target = rawTarget && rawTarget.closest
+            ? (rawTarget.closest('button, a, input, select, textarea, [role="button"], [role="link"]') || rawTarget)
+            : rawTarget;
+        if (!target) return;
+        if (window.__recordQaEvent) {
+            window.__recordQaEvent({
+                event_type: 'click',
+                element: describeElement(target),
+                value: '',
+                url: window.location.href,
+            });
+        }
+    }, { capture: true, passive: true });
+
+    document.addEventListener('change', (event) => {
+        const target = event.target;
+        if (!target || !target.tagName) return;
+        const tag = target.tagName.toLowerCase();
+        const inputType = (target.getAttribute && target.getAttribute('type') || '').toLowerCase();
+        let eventType = 'input';
+        let rawValue = '';
+
+        if (tag === 'select') {
+            eventType = 'select';
+            const selected = target.options && target.selectedIndex >= 0 ? target.options[target.selectedIndex] : null;
+            rawValue = selected ? ((selected.textContent || selected.value || '').trim()) : (target.value || '');
+        } else {
+            rawValue = inputType === 'password' ? '********' : (target.value || '');
+        }
+
+        if (window.__recordQaEvent) {
+            window.__recordQaEvent({
+                event_type: eventType,
+                element: describeElement(target),
+                value: String(rawValue).slice(0, 120),
+                url: window.location.href,
+            });
+        }
+    }, { capture: true, passive: true });
+})();
+"""
+
+
+def is_external_protocol_url(url: str) -> bool:
+    raw = (url or "").strip()
+    if not raw:
+        return False
+    lowered = raw.lower()
+    if lowered.startswith("whatsapp:"):
+        return True
+    parsed = urlparse(lowered)
+    if parsed.scheme and parsed.scheme not in ALLOWED_WEB_SCHEMES:
+        return True
+    host = parsed.hostname or ""
+    return any(host == domain or host.endswith(f".{domain}") for domain in EXTERNAL_PROTOCOL_HOSTS)
+
+
+def is_external_protocol_error(text: str) -> bool:
+    lowered = (text or "").lower()
+    return "whatsapp:" in lowered or "wa.me" in lowered or "whatsapp.com" in lowered
+
+
+def should_ignore_console_error(text: str) -> bool:
+    lowered = (text or "").lower()
+    return is_ignored_console_error(lowered) or ("/api/session" in lowered and "401" in lowered)
+
+
+def build_session_storage_once_script(storage_data: dict[str, str]) -> str:
+    payload = json.dumps(storage_data)
+    return (
+        "(() => {\n"
+        "    if (window !== window.top) return;\n"
+        "    const protocol = window.location ? window.location.protocol : '';\n"
+        "    if (protocol !== 'http:' && protocol !== 'https:') return;\n"
+        "    const host = (window.location.hostname || '').toLowerCase();\n"
+        "    if (host === 'wa.me' || host.endsWith('.wa.me') || host === 'whatsapp.com' || host.endsWith('.whatsapp.com')) return;\n"
+        "    const guardKey = '__qa_session_storage_injected__';\n"
+        "    try {\n"
+        "        if (window.sessionStorage.getItem(guardKey) === '1') return;\n"
+        f"        const items = {payload};\n"
+        "        for (const [key, value] of Object.entries(items)) {\n"
+        "            if (window.sessionStorage.getItem(key) === null) {\n"
+        "                window.sessionStorage.setItem(key, String(value));\n"
+        "            }\n"
+        "        }\n"
+        "        window.sessionStorage.setItem(guardKey, '1');\n"
+        "    } catch (_) {}\n"
+        "})();"
+    )
+
+
+def next_tc_id(existing: list[TestCaseItem]) -> str:
+    max_num = 0
+    for tc in existing:
+        match = re.search(r"(\d+)$", tc.id)
+        if match:
+            max_num = max(max_num, int(match.group(1)))
+    return f"TC-{max_num + 1:03d}"
+
+
+def next_bug_number(existing: list[BugItem]) -> int:
+    max_num = 0
+    for bug in existing:
+        match = re.search(r"(\d+)$", bug.id)
+        if match:
+            max_num = max(max_num, int(match.group(1)))
+    return max_num + 1
+
+
+def parse_element_descriptor(element: str) -> tuple[str, str]:
+    raw = (element or "").strip()
+    match = ELEMENT_DESCRIPTOR_PATTERN.match(raw)
+    if match:
+        tag = match.group(1).lower()
+        descriptor = match.group(2)
+    else:
+        tag = ""
+        descriptor = raw
+    cleaned = re.sub(r"\s+", " ", descriptor).strip()
+    cleaned = re.sub(r"\s*\*+\s*$", "", cleaned).strip()
+    return tag, cleaned or raw or "elemen"
+
+
+def normalize_element_key(element: str) -> str:
+    tag, label = parse_element_descriptor(element)
+    return f"{tag}:{label.lower()}"
+
+
+def format_recorded_step(event_type: str, element: str, value: str) -> str:
+    _, label = parse_element_descriptor(element)
+    clean_value = re.sub(r"\s+", " ", str(value or "")).strip()
+    if event_type == "click":
+        return f"Klik {label}"
+    if event_type == "select":
+        return f"Pilih {label} dengan {clean_value}" if clean_value else f"Pilih {label}"
+    return f"Isi {label} dengan {clean_value}" if clean_value else f"Kosongkan {label}"
+
+
+def flush_pending_step(entries: list[dict[str, object]]) -> tuple[int, str] | None:
+    if entries and not entries[-1].get("printed", True):
+        entries[-1]["printed"] = True
+        return len(entries), str(entries[-1]["text"])
+    return None
+
+
+def apply_recorded_event(
+    entries: list[dict[str, object]],
+    recorded_data: dict[str, str],
+    info: dict,
+) -> list[tuple[int, str]]:
+    event_type = str(info.get("event_type") or "").strip().lower()
+    if event_type not in ("click", "input", "change", "select"):
+        return []
+
+    element = str(info.get("element") or "element")
+    value = re.sub(r"\s+", " ", str(info.get("value") or "")).strip()
+    tag, label = parse_element_descriptor(element)
+    element_key = normalize_element_key(element)
+    step_text = format_recorded_step(event_type, element, value)
+    ready_steps: list[tuple[int, str]] = []
+
+    if event_type == "click":
+        if (
+            entries
+            and tag in FORM_ELEMENT_TAGS
+            and entries[-1]["event_type"] == "click"
+            and entries[-1]["element_key"] == element_key
+        ):
+            return []
+        flushed = flush_pending_step(entries)
+        if flushed is not None:
+            ready_steps.append(flushed)
+        defer_print = tag in FORM_ELEMENT_TAGS
+        entries.append(
+            {
+                "event_type": "click",
+                "element_key": element_key,
+                "text": step_text,
+                "printed": not defer_print,
+            }
+        )
+        if not defer_print:
+            ready_steps.append((len(entries), step_text))
+        return ready_steps
+
+    if value:
+        recorded_data[label] = value
+
+    if (
+        entries
+        and entries[-1]["event_type"] == "click"
+        and entries[-1]["element_key"] == element_key
+    ):
+        entries.pop()
+    else:
+        flushed = flush_pending_step(entries)
+        if flushed is not None:
+            ready_steps.append(flushed)
+
+    entries.append(
+        {
+            "event_type": event_type,
+            "element_key": element_key,
+            "text": step_text,
+            "printed": True,
+        }
+    )
+    ready_steps.append((len(entries), step_text))
+    return ready_steps
+
+
+def load_or_init_report(path: Path, target_url: str) -> ReconReport:
+    if path.exists():
+        try:
+            return ReconReport.model_validate_json(path.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return ReconReport(target_url=target_url)
+
+
+def normalize_finding_key(module: str, title: str) -> tuple[str, str]:
+    return module.strip().lower(), title.strip().lower()
+
+
+def reconcile_passed_recording(
+    report: ReconReport,
+    recorded_tc: TestCaseItem,
+) -> tuple[int, int, TestCaseItem | None]:
+    target_key = normalize_finding_key(recorded_tc.module, recorded_tc.title)
+    updated_tcs = 0
+    matched_tc: TestCaseItem | None = None
+
+    for existing_tc in report.test_cases:
+        if (
+            existing_tc.status == "Fail"
+            and normalize_finding_key(existing_tc.module, existing_tc.title) == target_key
+        ):
+            existing_tc.status = "Pass"
+            existing_tc.steps = recorded_tc.steps
+            existing_tc.test_data = recorded_tc.test_data
+            existing_tc.actual = recorded_tc.actual
+            existing_tc.evidence = recorded_tc.evidence
+            updated_tcs += 1
+            matched_tc = existing_tc
+
+    original_bug_count = len(report.bugs)
+    report.bugs = [
+        bug
+        for bug in report.bugs
+        if normalize_finding_key(bug.module, bug.title) != target_key
+    ]
+    removed_bugs = original_bug_count - len(report.bugs)
+    return updated_tcs, removed_bugs, matched_tc
+
+
+def build_recorded_bugs(
+    existing_bugs: list[BugItem],
+    module: str,
+    tc_id: str,
+    title: str,
+    steps: str,
+    evidence: str,
+    auth_mode: AuthMode,
+    console_errors: list[str],
+    network_errors: list[str],
+    status: TestStatus = "Pass",
+    actual: str = "",
+) -> list[BugItem]:
+    bugs: list[BugItem] = []
+    bug_idx = next_bug_number(existing_bugs)
+
+    if status == "Fail":
+        fail_actual = (
+            actual.strip()
+            if actual.strip()
+            else f"Pengujian manual {tc_id} ({title}) ditandai Fail oleh tester."
+        )
+        bugs.append(
+            BugItem(
+                id=f"BUG-{bug_idx:03d}",
+                module=module,
+                title=title,
+                severity="High",
+                priority="P1 - High",
+                steps=steps,
+                expected="Alur aksi berjalan sesuai ekspektasi tanpa error.",
+                actual=fail_actual,
+                evidence=evidence,
+                source="Manual",
+                auth_mode=auth_mode,
+            )
+        )
+        bug_idx += 1
+
+    for err in list(dict.fromkeys(network_errors)):
+        if is_ignored_network_entry(err):
+            continue
+        bugs.append(
+            BugItem(
+                id=f"BUG-{bug_idx:03d}",
+                module=module,
+                title=f"Server error saat record ({tc_id}): {err}",
+                severity="High",
+                priority="P1 - High",
+                steps=steps,
+                expected="Seluruh request jaringan selama alur aksi mengembalikan status HTTP < 500.",
+                actual=f"Request gagal selama rekaman {tc_id} ({title}): {err}",
+                evidence=evidence,
+                source="Manual",
+                auth_mode=auth_mode,
+            )
+        )
+        bug_idx += 1
+
+    for err in list(dict.fromkeys(console_errors)):
+        if should_ignore_console_error(err):
+            continue
+        first_line = err.splitlines()[0].strip() if err.strip() else err.strip()
+        short_msg = first_line if len(first_line) <= 120 else f"{first_line[:117]}..."
+        bugs.append(
+            BugItem(
+                id=f"BUG-{bug_idx:03d}",
+                module=module,
+                title=f"Console error ({tc_id}): {short_msg}",
+                severity="Medium",
+                priority="P2 - Medium",
+                steps=steps,
+                expected="Tidak ada runtime atau console error selama alur aksi.",
+                actual=err,
+                evidence=evidence,
+                source="Manual",
+                auth_mode=auth_mode,
+            )
+        )
+        bug_idx += 1
+
+    return bugs
+
+
+async def run_record(
+    url: str,
+    module: str,
+    title: str,
+    status: TestStatus = "Pass",
+    actual: str = "",
+    session_path: Path = SESSION_PATH,
+    session_storage_path: Path = SESSION_STORAGE_PATH,
+    output_path: Path = RAW_FINDINGS_PATH,
+    evidence_dir: Path = EVIDENCE_DIR,
+) -> TestCaseItem:
+    evidence_dir.mkdir(parents=True, exist_ok=True)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    report = load_or_init_report(output_path, url)
+    tc_id = next_tc_id(report.test_cases)
+    screenshot_name = f"{tc_id}.png"
+    screenshot_path = evidence_dir / screenshot_name
+    evidence_rel = f"evidence/{screenshot_name}"
+
+    recorded_entries: list[dict[str, object]] = [
+        {"event_type": "open", "element_key": "", "text": f"Buka halaman {url}", "printed": True}
+    ]
+    recorded_data: dict[str, str] = {}
+    console_errors: list[str] = []
+    network_errors: list[str] = []
+
+    session_storage_data = load_session_storage(session_storage_path)
+    auth_mode: AuthMode = (
+        "authenticated" if (session_path.exists() or bool(session_storage_data)) else "guest"
+    )
+
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(
+            headless=False,
+            args=["--start-maximized"],
+        )
+        context_kwargs: dict = {"no_viewport": True}
+        if session_path.exists():
+            context_kwargs["storage_state"] = str(session_path)
+            print(f"Memuat sesi dari {session_path}", flush=True)
+
+        context = await browser.new_context(**context_kwargs)
+        if session_storage_data:
+            await context.add_init_script(
+                build_session_storage_once_script(session_storage_data)
+            )
+            print(f"Menyuntikkan sessionStorage dari {session_storage_path}", flush=True)
+
+        await context.add_init_script(RECORDER_INIT_SCRIPT)
+
+        screenshot_lock = asyncio.Lock()
+        pending_tasks: set[asyncio.Task] = set()
+        attached_pages: set[int] = set()
+        last_navigated_url: dict[int, str] = {}
+        session_done = asyncio.Event()
+        main_page = None
+
+        def track_task(coro) -> None:
+            task = asyncio.create_task(coro)
+            pending_tasks.add(task)
+            task.add_done_callback(pending_tasks.discard)
+
+        async def safe_close_page(target_page) -> None:
+            try:
+                if not target_page.is_closed():
+                    await target_page.close()
+            except Exception:
+                pass
+
+        async def capture_screenshot(target_page) -> None:
+            try:
+                if target_page.is_closed() or is_external_protocol_url(target_page.url):
+                    return
+                async with screenshot_lock:
+                    if target_page.is_closed() or is_external_protocol_url(target_page.url):
+                        return
+                    await target_page.screenshot(path=str(screenshot_path), full_page=False)
+            except Exception:
+                pass
+
+        def emit_pending_step() -> None:
+            flushed = flush_pending_step(recorded_entries)
+            if flushed is not None:
+                step_num, step_text = flushed
+                print(f"  [REC] {step_num}. {step_text}", flush=True)
+
+        def check_session_done(_=None) -> None:
+            open_pages = [
+                p for p in context.pages
+                if not p.is_closed() and not is_external_protocol_url(p.url)
+            ]
+            if not open_pages:
+                session_done.set()
+
+        def attach_page(target_page) -> None:
+            if is_external_protocol_url(target_page.url):
+                if target_page is not main_page:
+                    track_task(safe_close_page(target_page))
+                return
+
+            page_id = id(target_page)
+            if page_id in attached_pages:
+                return
+            attached_pages.add(page_id)
+
+            def on_console(msg) -> None:
+                if msg.type != "error":
+                    return
+                if (
+                    is_external_protocol_url(target_page.url)
+                    or is_external_protocol_error(msg.text)
+                    or should_ignore_console_error(msg.text)
+                ):
+                    return
+                console_errors.append(msg.text)
+                print(f"  [ERR] Console: {msg.text}", flush=True)
+
+            def on_page_error(err) -> None:
+                err_text = str(err)
+                if (
+                    is_external_protocol_url(target_page.url)
+                    or is_external_protocol_error(err_text)
+                    or should_ignore_console_error(err_text)
+                ):
+                    return
+                console_errors.append(err_text)
+                print(f"  [ERR] PageError: {err_text}", flush=True)
+
+            def on_response(response) -> None:
+                if is_external_protocol_url(response.url):
+                    return
+                if is_ignored_network_error(response.status, response.url):
+                    return
+                if response.status >= 500:
+                    entry = f"{response.status} {response.request.method} {response.url}"
+                    network_errors.append(entry)
+                    print(f"  [ERR] Network: {entry}", flush=True)
+
+            def on_frame_navigated(frame) -> None:
+                if frame != target_page.main_frame:
+                    return
+                frame_url = (frame.url or "").strip()
+                if is_external_protocol_url(frame_url):
+                    if target_page is not main_page:
+                        track_task(safe_close_page(target_page))
+                    return
+                if not frame_url.startswith(("http://", "https://")):
+                    return
+                if last_navigated_url.get(page_id) == frame_url:
+                    return
+                last_navigated_url[page_id] = frame_url
+                emit_pending_step()
+                track_task(capture_screenshot(target_page))
+
+            target_page.on("console", on_console)
+            target_page.on("pageerror", on_page_error)
+            target_page.on("response", on_response)
+            target_page.on("framenavigated", on_frame_navigated)
+            target_page.on("close", check_session_done)
+
+        async def handle_event(info: dict) -> None:
+            for step_num, step_text in apply_recorded_event(recorded_entries, recorded_data, info):
+                print(f"  [REC] {step_num}. {step_text}", flush=True)
+
+        await context.expose_function("__recordQaEvent", handle_event)
+        context.on("close", lambda _=None: session_done.set())
+
+        page = await context.new_page()
+        main_page = page
+        attach_page(page)
+        context.on("page", attach_page)
+
+        print(f"Mulai merekam {tc_id} ({module} - {title}) di {url}", flush=True)
+        await page.goto(url, wait_until="domcontentloaded", timeout=60000)
+        last_navigated_url[id(page)] = page.url
+        await capture_screenshot(page)
+        print("Lakukan aksi di browser. Tutup tab atau jendela browser untuk mengakhiri rekaman...", flush=True)
+
+        try:
+            await session_done.wait()
+        except Exception:
+            pass
+
+        for remaining_page in list(context.pages):
+            if not remaining_page.is_closed() and not is_external_protocol_url(remaining_page.url):
+                await capture_screenshot(remaining_page)
+                break
+
+        if pending_tasks:
+            await asyncio.gather(*pending_tasks, return_exceptions=True)
+
+        emit_pending_step()
+
+        try:
+            await browser.close()
+        except Exception:
+            pass
+
+    steps_text = "\n".join(
+        f"{idx}. {entry['text']}" for idx, entry in enumerate(recorded_entries, start=1)
+    )
+    actual_text = (
+        actual.strip()
+        if actual.strip()
+        else f"Terekam {len(recorded_entries)} langkah pengujian manual."
+    )
+
+    tc = TestCaseItem(
+        id=tc_id,
+        module=module,
+        test_type="Positive",
+        title=title,
+        pre_condition=f"Browser membuka {url}" + (" dengan sesi tersimpan." if auth_mode == "authenticated" else "."),
+        steps=steps_text,
+        test_data="; ".join(f"{k}: {v}" for k, v in recorded_data.items()) if recorded_data else "N/A",
+        expected="Alur aksi berjalan sesuai ekspektasi tanpa error.",
+        actual=actual_text,
+        evidence=evidence_rel,
+        status=status,
+        source="Manual",
+    )
+
+    reconciled_tcs = 0
+    removed_bugs = 0
+    saved_tc = tc
+
+    if status == "Pass":
+        reconciled_tcs, removed_bugs, matched_tc = reconcile_passed_recording(report, tc)
+        if matched_tc is not None:
+            saved_tc = matched_tc
+        else:
+            report.test_cases.append(tc)
+    else:
+        report.test_cases.append(tc)
+
+    captured_bugs = build_recorded_bugs(
+        existing_bugs=report.bugs,
+        module=module,
+        tc_id=saved_tc.id,
+        title=title,
+        steps=steps_text,
+        evidence=evidence_rel,
+        auth_mode=auth_mode,
+        console_errors=console_errors,
+        network_errors=network_errors,
+        status=status,
+        actual=actual,
+    )
+
+    report.bugs.extend(captured_bugs)
+    report.last_updated = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    output_path.write_text(report.model_dump_json(indent=2), encoding="utf-8")
+    reconcile_info = (
+        f", reconciled_tcs={reconciled_tcs}, removed_bugs={removed_bugs}"
+        if (reconciled_tcs or removed_bugs)
+        else ""
+    )
+    print(
+        f"Rekaman {saved_tc.id} disimpan ke {output_path} "
+        f"(status={saved_tc.status}, bugs={len(captured_bugs)}{reconcile_info}, screenshot={screenshot_path})",
+        flush=True,
+    )
+    return saved_tc
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Record interactive browser steps into a TestCaseItem.")
+    parser.add_argument("--record", required=True, metavar="URL", help="URL awal sesi rekaman.")
+    parser.add_argument("--module", required=True, help="Nama modul test case.")
+    parser.add_argument("--title", required=True, help="Judul test case.")
+    parser.add_argument(
+        "--status",
+        choices=("Pass", "Fail", "Blocked"),
+        default="Pass",
+        help="Status hasil eksekusi test case (default: Pass).",
+    )
+    parser.add_argument("--actual", default="", help="Catatan hasil aktual test case.")
+    parser.add_argument("--session", default=str(SESSION_PATH), help="Path file session.json.")
+    parser.add_argument(
+        "--session-storage",
+        default=str(SESSION_STORAGE_PATH),
+        help="Path file session_storage.json.",
+    )
+    parser.add_argument("--output", default=str(RAW_FINDINGS_PATH), help="Path file raw_findings.json.")
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+    asyncio.run(
+        run_record(
+            url=args.record,
+            module=args.module,
+            title=args.title,
+            status=args.status,
+            actual=args.actual,
+            session_path=Path(args.session),
+            session_storage_path=Path(args.session_storage),
+            output_path=Path(args.output),
+        )
+    )
+
+
+if __name__ == "__main__":
+    main()
