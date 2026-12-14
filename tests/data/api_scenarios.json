@@ -1,0 +1,26 @@
+[
+  {
+    "id": "API-001",
+    "name": "Cek Endpoint Session Tanpa Auth",
+    "module": "Auth API",
+    "method": "GET",
+    "endpoint": "https://gamez.icraftds.id/api/session",
+    "headers": {
+      "Accept": "application/json"
+    },
+    "payload": null,
+    "expected_status": 401,
+    "expected_json_key": null
+  },
+  {
+    "id": "API-002",
+    "name": "Cek Ketersediaan Halaman Utama",
+    "module": "Landing API",
+    "method": "GET",
+    "endpoint": "https://gamez.icraftds.id/",
+    "headers": {},
+    "payload": null,
+    "expected_status": 200,
+    "expected_json_key": null
+  }
+]
