@@ -38,14 +38,24 @@ NAV_KEYWORDS = (
     "navigasi",
     "pemuatan halaman",
     "akses url",
+    "akses langsung",
     "navigation",
     "page load",
     "muat halaman",
+    "buka halaman",
+    "stabilitas render",
+    "hidrasi",
+    "query parameter",
+    "manipulasi query",
+    "tanpa parameter",
 )
 FORM_VALIDATION_KEYWORDS = (
     "validasi",
     "batas input",
+    "batas maksimum",
+    "panjang ekstrem",
     "bva",
+    "boundary",
     "maxlength",
     "minlength",
     "field wajib",
@@ -53,6 +63,14 @@ FORM_VALIDATION_KEYWORDS = (
     "required",
     "format tidak valid",
 )
+SEARCH_XSS_KEYWORDS = (
+    "xss",
+    "<script",
+    "injeksi",
+    "karakter spesial",
+)
+AUTOMATABLE_SOURCES = ("Recon", "AI Draft")
+REGRESSION_MODES = ("pending", "failed", "all")
 
 
 def extract_url(tc: TestCaseItem, report: ReconReport) -> str:
@@ -79,28 +97,67 @@ def extract_form_index(tc: TestCaseItem) -> int:
     return 0
 
 
-def classify_scenario(tc: TestCaseItem) -> str | None:
-    if tc.status != "Pending":
+def _status_matches_mode(status: str, mode: str) -> bool:
+    if mode == "pending":
+        return status == "Pending"
+    if mode == "failed":
+        return status == "Fail"
+    if mode == "all":
+        return status in ("Pending", "Fail", "Pass")
+    return status == "Pending"
+
+
+def classify_scenario(tc: TestCaseItem, mode: str = "pending") -> str | None:
+    if tc.source not in AUTOMATABLE_SOURCES:
+        return None
+    if not _status_matches_mode(tc.status, mode):
         return None
 
-    combined = f"{tc.title} {tc.steps} {tc.expected} {tc.test_data}".lower()
-    if any(keyword in combined for keyword in NAV_KEYWORDS):
-        return "navigation"
+    combined = f"{tc.title} {tc.steps} {tc.expected} {tc.test_data} {tc.module}".lower()
+    test_type_low = tc.test_type.strip().lower()
 
-    has_form_context = "form" in combined or "field" in combined or "input" in combined
+    has_search_context = "pencarian" in combined or "search" in combined or "q-v-0-0" in combined
+    if has_search_context and any(keyword in combined for keyword in SEARCH_XSS_KEYWORDS):
+        return "search_xss"
+
+    has_form_context = any(
+        token in combined for token in ("form", "field", "input", "kolom pencarian", "pencarian")
+    )
     has_validation_context = any(keyword in combined for keyword in FORM_VALIDATION_KEYWORDS)
 
-    if tc.test_type == "BVA" or (
-        has_form_context and ("bva" in combined or "batas input" in combined or "maxlength" in combined)
+    if (
+        test_type_low in ("bva", "boundary value analysis")
+        or "boundary" in test_type_low
+        or (
+            has_form_context
+            and any(
+                kw in combined
+                for kw in ("bva", "batas input", "batas maksimum", "panjang ekstrem", "maxlength")
+            )
+        )
     ):
         return "form_validation_bva"
 
-    if (tc.test_type == "Negative" and has_form_context) or (
+    if (test_type_low == "negative" and has_form_context) or (
         has_form_context and has_validation_context
     ):
         return "form_validation_required"
 
+    if any(keyword in combined for keyword in NAV_KEYWORDS):
+        return "navigation"
+
     return None
+
+
+def _classify_skip_reason(tc: TestCaseItem, mode: str) -> str:
+    if tc.source not in AUTOMATABLE_SOURCES:
+        return "manual_or_custom"
+    if not _status_matches_mode(tc.status, mode):
+        return "status_filtered"
+    combined = f"{tc.title} {tc.steps}".lower()
+    if tc.test_type.strip().lower() == "positive" and "form" in combined:
+        return "form_positive_readonly"
+    return "other_unclassified"
 
 
 def find_page_form_meta(
@@ -117,15 +174,27 @@ def find_page_form_meta(
     return {}
 
 
-def select_pending_scenarios(report: ReconReport) -> list[dict[str, Any]]:
+def select_scenarios_with_stats(
+    report: ReconReport,
+    mode: str = "pending",
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
     scenarios: list[dict[str, Any]] = []
+    skipped: dict[str, int] = {
+        "form_positive_readonly": 0,
+        "manual_or_custom": 0,
+        "status_filtered": 0,
+        "other_unclassified": 0,
+    }
     for tc in report.test_cases:
-        scenario_type = classify_scenario(tc)
+        scenario_type = classify_scenario(tc, mode=mode)
         if scenario_type is None:
+            reason = _classify_skip_reason(tc, mode=mode)
+            skipped[reason] = skipped.get(reason, 0) + 1
             continue
 
         url = extract_url(tc, report)
         if not url:
+            skipped["other_unclassified"] += 1
             continue
 
         form_index = extract_form_index(tc) if scenario_type.startswith("form_validation") else 0
@@ -143,8 +212,14 @@ def select_pending_scenarios(report: ReconReport) -> list[dict[str, Any]]:
                 "url": url,
                 "form_index": form_index,
                 "form_meta": form_meta,
+                "test_data": tc.test_data,
             }
         )
+    return scenarios, skipped
+
+
+def select_pending_scenarios(report: ReconReport) -> list[dict[str, Any]]:
+    scenarios, _ = select_scenarios_with_stats(report, mode="pending")
     return scenarios
 
 
@@ -432,29 +507,44 @@ def generate_pytest_suite(
         "        if mode == 'form_validation_bva':",
         "            bva_result = form.evaluate(",
         "                '''(formEl) => {",
-        "                    const controls = Array.from(formEl.querySelectorAll('input, textarea'));",
+        "                    const controls = Array.from(formEl.querySelectorAll('input:not([type=\"hidden\"]):not([type=\"submit\"]):not([type=\"button\"]), textarea'));",
+        "                    if (controls.length === 0) {",
+        "                        return { tested: 0, passed: false, detail: 'Tidak ada field input teks pada form.' };",
+        "                    }",
         "                    const bounded = controls.filter((el) => {",
         "                        const ml = el.getAttribute('maxlength');",
         "                        return ml !== null && Number(ml) > 0;",
         "                    });",
-        "                    if (bounded.length === 0) {",
-        "                        return { tested: 0, passed: false, detail: 'Tidak ada field dengan atribut maxlength.' };",
+        "                    if (bounded.length > 0) {",
+        "                        const details = [];",
+        "                        let allPassed = true;",
+        "                        for (const el of bounded) {",
+        "                            const maxLen = Number(el.getAttribute('maxlength'));",
+        "                            const overValue = 'A'.repeat(maxLen + 10);",
+        "                            el.focus();",
+        "                            el.value = overValue.slice(0, maxLen);",
+        "                            const atLimitLen = el.value.length;",
+        "                            const enforced = el.maxLength === maxLen && atLimitLen <= maxLen;",
+        "                            if (!enforced) allPassed = false;",
+        "                            const label = el.id || el.name || el.tagName.toLowerCase();",
+        "                            details.push(`${label}(maxlength=${maxLen}, len=${atLimitLen})`);",
+        "                        }",
+        "                        return { tested: bounded.length, passed: allPassed, detail: details.join(', ') };",
         "                    }",
-        "                    const details = [];",
-        "                    let allPassed = true;",
-        "                    for (const el of bounded) {",
-        "                        const maxLen = Number(el.getAttribute('maxlength'));",
-        "                        const overValue = 'A'.repeat(maxLen + 10);",
-        "                        el.focus();",
-        "                        el.value = overValue.slice(0, maxLen);",
-        "                        const atLimitLen = el.value.length;",
-        "                        el.setAttribute('data-bva-checked', '1');",
-        "                        const enforced = el.maxLength === maxLen && atLimitLen <= maxLen;",
-        "                        if (!enforced) allPassed = false;",
-        "                        const label = el.id || el.name || el.tagName.toLowerCase();",
-        "                        details.push(`${label}(maxlength=${maxLen}, len=${atLimitLen})`);",
-        "                    }",
-        "                    return { tested: bounded.length, passed: allPassed, detail: details.join(', ') };",
+        "                    const targetEl = controls[0];",
+        "                    const longVal = 'A'.repeat(300);",
+        "                    targetEl.focus();",
+        "                    targetEl.value = longVal;",
+        "                    const label = targetEl.id || targetEl.name || targetEl.tagName.toLowerCase();",
+        "                    const overflow = document.documentElement.scrollWidth > window.innerWidth + 2;",
+        "                    targetEl.value = '';",
+        "                    return {",
+        "                        tested: 1,",
+        "                        passed: !overflow,",
+        "                        detail: overflow",
+        "                            ? `${label} tidak memiliki maxlength dan input 300 karakter memicu layout overflow`",
+        "                            : `${label} menangani input 300 karakter tanpa crash/overflow (catatan: belum ada atribut maxlength)`",
+        "                    };",
         "                }'''",
         "            )",
         "            if not bva_result.get('passed'):",
@@ -548,16 +638,75 @@ def generate_pytest_suite(
         "    finally:",
         "        page.close()",
         "",
+        "",
+        "def _run_search_xss_scenario(context, scenario: dict, results: dict) -> None:",
+        "    tc_id = scenario['tc_id']",
+        "    url = scenario['url']",
+        "    page = context.new_page()",
+        "    dialogs: list[str] = []",
+        "    page_errors: list[str] = []",
+        "    page.on('dialog', lambda d: (dialogs.append(d.message), d.dismiss()))",
+        "    page.on('pageerror', lambda exc: page_errors.append(str(exc)))",
+        "    try:",
+        "        page.set_viewport_size({'width': 1280, 'height': 800})",
+        "        response = page.goto(url, wait_until='domcontentloaded', timeout=30000)",
+        "        try:",
+        "            page.wait_for_load_state('networkidle', timeout=5000)",
+        "        except Exception:",
+        "            pass",
+        "        status_code = response.status if response is not None else 0",
+        "        if status_code == 0 or status_code >= 400:",
+        "            evidence = _capture_failure_evidence(page, tc_id)",
+        "            actual = f'Halaman pencarian gagal dimuat (HTTP {status_code}). Bukti: {evidence}'",
+        "            results[tc_id] = {'status': 'Fail', 'actual': actual, 'evidence': evidence, 'url': url, 'scenario_type': 'search_xss', 'status_code': status_code, 'failures': [f'HTTP {status_code}']}",
+        "            pytest.fail(actual)",
+        "        search_input = page.locator('input[type=\"search\"], input[name=\"q\"], input[id*=\"q\"]').first",
+        "        if search_input.count() == 0:",
+        "            evidence = _capture_failure_evidence(page, tc_id)",
+        "            actual = f'Kolom pencarian tidak ditemukan pada {url}. Bukti: {evidence}'",
+        "            results[tc_id] = {'status': 'Fail', 'actual': actual, 'evidence': evidence, 'url': url, 'scenario_type': 'search_xss', 'failures': ['Kolom pencarian tidak ditemukan']}",
+        "            pytest.fail(actual)",
+        "        payload = \"<script>alert('xss')</script>\"",
+        "        search_input.fill(payload)",
+        "        search_input.press('Enter')",
+        "        try:",
+        "            page.wait_for_load_state('networkidle', timeout=5000)",
+        "        except Exception:",
+        "            pass",
+        "        page.wait_for_timeout(300)",
+        "        failures: list[str] = []",
+        "        if dialogs:",
+        "            failures.append(f'Payload XSS tereksekusi (dialog alert muncul: {dialogs[0]})')",
+        "        if page_errors:",
+        "            failures.append(f'Page error saat submit pencarian XSS: {page_errors[0][:120]}')",
+        "        if failures:",
+        "            evidence = _capture_failure_evidence(page, tc_id)",
+        "            actual = f\"Uji XSS pencarian gagal di {url}: {'; '.join(failures)}. Bukti: {evidence}\"",
+        "            results[tc_id] = {'status': 'Fail', 'actual': actual, 'evidence': evidence, 'url': url, 'scenario_type': 'search_xss', 'failures': failures}",
+        "            pytest.fail(actual)",
+        "        actual = f'Sanitasi pencarian aman pada {page.url}: payload XSS tidak dieksekusi (0 alert, 0 page error).'",
+        "        results[tc_id] = {'status': 'Pass', 'actual': actual, 'evidence': 'N/A'}",
+        "    except pytest.fail.Exception:",
+        "        raise",
+        "    except Exception as exc:",
+        "        evidence = _capture_failure_evidence(page, tc_id)",
+        "        actual = f'Gagal menjalankan uji XSS pencarian di {url}: {exc}. Bukti: {evidence}'",
+        "        results[tc_id] = {'status': 'Fail', 'actual': actual, 'evidence': evidence, 'url': url, 'scenario_type': 'search_xss', 'failures': [str(exc)]}",
+        "        pytest.fail(actual)",
+        "    finally:",
+        "        page.close()",
+        "",
     ]
 
     for scenario in scenarios:
         tc_id = scenario["tc_id"]
         fn_name = f"test_{sanitize_identifier(tc_id)}"
-        runner = (
-            "_run_navigation_scenario"
-            if scenario["scenario_type"] == "navigation"
-            else "_run_form_validation_scenario"
-        )
+        if scenario["scenario_type"] == "navigation":
+            runner = "_run_navigation_scenario"
+        elif scenario["scenario_type"] == "search_xss":
+            runner = "_run_search_xss_scenario"
+        else:
+            runner = "_run_form_validation_scenario"
         lines.extend(
             [
                 "",
@@ -783,6 +932,19 @@ def apply_regression_results(
     return updated, passed, failed
 
 
+def _format_skip_summary(skipped: dict[str, int]) -> str:
+    parts: list[str] = []
+    if skipped.get("form_positive_readonly"):
+        parts.append(f"{skipped['form_positive_readonly']} Form Positive dilewati (mode aman read-only)")
+    if skipped.get("manual_or_custom"):
+        parts.append(f"{skipped['manual_or_custom']} Manual/Custom API/UI")
+    if skipped.get("status_filtered"):
+        parts.append(f"{skipped['status_filtered']} tidak sesuai filter status")
+    if skipped.get("other_unclassified"):
+        parts.append(f"{skipped['other_unclassified']} butuh uji manual")
+    return ", ".join(parts) if parts else "tidak ada yang dilewati"
+
+
 def run_auto_regression(
     input_path: Path = RAW_FINDINGS_PATH,
     excel_path: Path = EXCEL_REPORT_PATH,
@@ -791,17 +953,20 @@ def run_auto_regression(
     session_storage_path: Path = SESSION_STORAGE_PATH,
     evidence_dir: Path = EVIDENCE_DIR,
     results_path: Path = RESULTS_PATH,
+    mode: str = "pending",
 ) -> int:
     if not input_path.exists():
         print(f"File temuan tidak ditemukan: {input_path}", flush=True)
         return 1
 
+    clean_mode = mode if mode in REGRESSION_MODES else "pending"
     report = ReconReport.model_validate_json(input_path.read_text(encoding="utf-8"))
-    scenarios = select_pending_scenarios(report)
+    scenarios, skipped = select_scenarios_with_stats(report, mode=clean_mode)
+    skip_summary = _format_skip_summary(skipped)
 
     if not scenarios:
         print(
-            "Tidak ada TestCase Pending untuk skenario navigasi halaman atau validasi form dasar.",
+            f"Tidak ada TestCase yang cocok untuk Auto Regression (mode={clean_mode}). Ringkasan dilewati: {skip_summary}.",
             flush=True,
         )
         build_qa_report(report, excel_path)
@@ -817,7 +982,7 @@ def run_auto_regression(
         results_path=results_path,
     )
     print(
-        f"Suite pytest dibuat: {test_path} ({len(scenarios)} skenario Pending).",
+        f"Suite pytest dibuat: {test_path} ({len(scenarios)} skenario, mode={clean_mode} | dilewati: {skip_summary}).",
         flush=True,
     )
 
@@ -851,7 +1016,7 @@ def run_auto_regression(
     build_qa_report(report, excel_path)
 
     print(
-        f"Auto Regression selesai: {updated} diperbarui ({passed} Pass, {failed} Fail).",
+        f"Auto Regression selesai (mode={clean_mode}): {updated} diperbarui ({passed} Pass, {failed} Fail).",
         flush=True,
     )
     print(f"Laporan Excel diperbarui: {excel_path.resolve()}", flush=True)
@@ -860,13 +1025,14 @@ def run_auto_regression(
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Generate and run Playwright pytest regression suite for Pending test cases."
+        description="Generate and run Playwright pytest regression suite for QA test cases."
     )
     parser.add_argument("--input", default=str(RAW_FINDINGS_PATH))
     parser.add_argument("--output-excel", default=str(EXCEL_REPORT_PATH))
     parser.add_argument("--test-file", default=str(GENERATED_TEST_PATH))
     parser.add_argument("--session", default=str(SESSION_PATH))
     parser.add_argument("--session-storage", default=str(SESSION_STORAGE_PATH))
+    parser.add_argument("--mode", choices=list(REGRESSION_MODES), default="pending")
     args = parser.parse_args()
 
     exit_code = run_auto_regression(
@@ -875,6 +1041,7 @@ def main() -> None:
         test_path=Path(args.test_file),
         session_path=Path(args.session),
         session_storage_path=Path(args.session_storage),
+        mode=args.mode,
     )
     raise SystemExit(exit_code)
 
