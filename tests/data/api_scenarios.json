@@ -4,7 +4,7 @@
     "name": "Cek Endpoint Session Tanpa Auth",
     "module": "Auth API",
     "method": "GET",
-    "endpoint": "https://gamez.icraftds.id/api/session",
+    "endpoint": "/api/session",
     "headers": {
       "Accept": "application/json"
     },
@@ -17,7 +17,7 @@
     "name": "Cek Ketersediaan Halaman Utama",
     "module": "Landing API",
     "method": "GET",
-    "endpoint": "https://gamez.icraftds.id/",
+    "endpoint": "/",
     "headers": {},
     "payload": null,
     "expected_status": 200,

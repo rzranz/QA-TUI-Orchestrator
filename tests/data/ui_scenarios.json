@@ -3,18 +3,18 @@
     "id": "UI-001",
     "name": "Cek Halaman Utama dan Teks Kunci",
     "module": "Landing UI",
-    "url": "https://gamez.icraftds.id/",
+    "url": "/",
     "use_saved_session": false,
     "fields": [],
     "submit_selector": null,
-    "expected_text": "iC GameZ",
-    "expected_url_contains": "gamez.icraftds.id"
+    "expected_text": "",
+    "expected_url_contains": null
   },
   {
     "id": "UI-002",
     "name": "Cek Navigasi Halaman Publik FAQ",
     "module": "Public Navigation UI",
-    "url": "https://gamez.icraftds.id/faq",
+    "url": "/faq",
     "use_saved_session": false,
     "fields": [],
     "submit_selector": null,

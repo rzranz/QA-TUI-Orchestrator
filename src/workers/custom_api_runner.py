@@ -17,7 +17,6 @@ RAW_FINDINGS_PATH = OUTPUT_DIR / "raw_findings.json"
 EXCEL_REPORT_PATH = OUTPUT_DIR / "Manual_Testing_Report.xlsx"
 SESSION_PATH = OUTPUT_DIR / "session.json"
 SCENARIOS_PATH = Path("tests/data/api_scenarios.json")
-DEFAULT_BASE_URL = "https://gamez.icraftds.id"
 
 
 class ApiScenario(BaseModel):
@@ -43,8 +42,13 @@ def resolve_endpoint_url(endpoint: str, base_url: str = "") -> str:
     clean = endpoint.strip()
     if clean.startswith(("http://", "https://")):
         return clean
-    origin = (base_url or DEFAULT_BASE_URL).strip().rstrip("/") + "/"
-    return urljoin(origin, clean.lstrip("/"))
+    clean_base = base_url.strip()
+    if not clean_base:
+        raise ValueError(
+            "Base URL wajib diisi untuk endpoint relatif (--url atau target_url di output/raw_findings.json)."
+        )
+    origin = clean_base if clean_base.endswith("/") else f"{clean_base}/"
+    return urljoin(origin, clean)
 
 
 def infer_base_url(scenarios: list[ApiScenario]) -> str:
@@ -52,7 +56,7 @@ def infer_base_url(scenarios: list[ApiScenario]) -> str:
         parsed = urlparse(scenario.endpoint.strip())
         if parsed.scheme and parsed.netloc:
             return f"{parsed.scheme}://{parsed.netloc}"
-    return DEFAULT_BASE_URL
+    return ""
 
 
 def has_json_key(data: Any, key_path: str) -> bool:
@@ -140,6 +144,37 @@ def _next_bug_number(bugs: list[BugItem]) -> int:
         if match:
             max_num = max(max_num, int(match.group(1)))
     return max_num + 1
+
+
+def _next_adhoc_api_id(report: ReconReport | None) -> str:
+    max_num = 0
+    if report is not None:
+        for tc in report.test_cases:
+            match = re.fullmatch(r"API-ADHOC-(\d+)", tc.id)
+            if match:
+                max_num = max(max_num, int(match.group(1)))
+    return f"API-ADHOC-{max_num + 1:03d}"
+
+
+def _next_saved_api_id(scenarios: list[ApiScenario]) -> str:
+    max_num = 0
+    for scenario in scenarios:
+        match = re.fullmatch(r"API-(\d+)", scenario.id)
+        if match:
+            max_num = max(max_num, int(match.group(1)))
+    return f"API-{max_num + 1:03d}"
+
+
+def append_api_scenario(scenario: ApiScenario, scenarios_path: Path = SCENARIOS_PATH) -> ApiScenario:
+    existing = load_api_scenarios(scenarios_path) if scenarios_path.exists() else []
+    saved = scenario.model_copy(update={"id": _next_saved_api_id(existing)})
+    existing.append(saved)
+    scenarios_path.parent.mkdir(parents=True, exist_ok=True)
+    scenarios_path.write_text(
+        json.dumps([item.model_dump() for item in existing], indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    return saved
 
 
 def _format_test_data(scenario: ApiScenario, url: str) -> str:
@@ -271,20 +306,75 @@ def run_custom_api_suite(
     raw_findings_path: Path = RAW_FINDINGS_PATH,
     excel_path: Path = EXCEL_REPORT_PATH,
     session_path: Path = SESSION_PATH,
+    base_url: str = "",
+    endpoint: str = "",
+    method: Literal["GET", "POST"] = "GET",
+    headers: dict[str, str] | None = None,
+    payload: dict[str, Any] | None = None,
+    expected_status: int = 200,
+    expected_json_key: str | None = None,
+    save_scenario: bool = False,
 ) -> int:
-    if not scenarios_path.exists():
-        print(f"File skenario API tidak ditemukan: {scenarios_path}", flush=True)
+    clean_url = base_url.strip()
+    clean_endpoint = endpoint.strip()
+    clean_method: Literal["GET", "POST"] = "POST" if str(method).upper() == "POST" else "GET"
+    clean_json_key = (expected_json_key or "").strip() or None
+
+    existing_report: ReconReport | None = None
+    if raw_findings_path.exists():
+        existing_report = ReconReport.model_validate_json(
+            raw_findings_path.read_text(encoding="utf-8")
+        )
+
+    if clean_endpoint:
+        adhoc_scenario = ApiScenario(
+            id=_next_adhoc_api_id(existing_report),
+            name=f"Ad-hoc {clean_method} {clean_endpoint}",
+            module="Custom API",
+            method=clean_method,
+            endpoint=clean_endpoint,
+            headers=headers or {},
+            payload=payload,
+            expected_status=expected_status,
+            expected_json_key=clean_json_key,
+        )
+        if save_scenario:
+            saved = append_api_scenario(adhoc_scenario, scenarios_path=scenarios_path)
+            adhoc_scenario = saved
+            print(f"Skenario API disimpan ke {scenarios_path} sebagai {saved.id}", flush=True)
+        scenarios = [adhoc_scenario]
+    else:
+        if not scenarios_path.exists():
+            print(f"File skenario API tidak ditemukan: {scenarios_path}", flush=True)
+            return 1
+
+        scenarios = load_api_scenarios(scenarios_path)
+        if not scenarios:
+            print(f"Tidak ada skenario API di dalam {scenarios_path}", flush=True)
+            return 0
+
+    effective_base_url = (
+        clean_url
+        or (existing_report.target_url.strip() if existing_report else "")
+        or infer_base_url(scenarios)
+    )
+    needs_base_url = any(
+        not scenario.endpoint.strip().startswith(("http://", "https://"))
+        for scenario in scenarios
+    )
+    if needs_base_url and not effective_base_url:
+        print(
+            "Base URL tidak ditemukan. Berikan --url atau pastikan target_url tersedia di output/raw_findings.json.",
+            flush=True,
+        )
         return 1
 
-    scenarios = load_api_scenarios(scenarios_path)
-    if not scenarios:
-        print(f"Tidak ada skenario API di dalam {scenarios_path}", flush=True)
-        return 0
-
-    if raw_findings_path.exists():
-        report = ReconReport.model_validate_json(raw_findings_path.read_text(encoding="utf-8"))
+    if existing_report is not None:
+        report = existing_report
+        if not report.target_url and effective_base_url:
+            report.target_url = effective_base_url
     else:
-        report = ReconReport(target_url=infer_base_url(scenarios))
+        report = ReconReport(target_url=effective_base_url)
 
     auth_mode: AuthMode = "authenticated" if session_path.exists() else "guest"
     context_kwargs: dict[str, Any] = {}
@@ -296,7 +386,11 @@ def run_custom_api_suite(
         request_context = pw.request.new_context(**context_kwargs)
         try:
             for scenario in scenarios:
-                result = execute_api_scenario(request_context, scenario, base_url=report.target_url)
+                result = execute_api_scenario(
+                    request_context,
+                    scenario,
+                    base_url=effective_base_url,
+                )
                 results.append(result)
                 print(
                     f"[{result['status']}] {scenario.id} {scenario.method} {result['url']} -> {result['actual']}",
@@ -318,6 +412,19 @@ def run_custom_api_suite(
     return 0
 
 
+def _parse_json_object(raw: str, flag_name: str) -> dict[str, Any] | None:
+    clean = raw.strip()
+    if not clean:
+        return None
+    try:
+        parsed = json.loads(clean)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{flag_name} harus berupa JSON object valid: {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise ValueError(f"{flag_name} harus berupa JSON object (dict).")
+    return parsed
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Run data-driven Custom API scenarios and merge results into QA findings."
@@ -326,13 +433,42 @@ def main() -> None:
     parser.add_argument("--input", default=str(RAW_FINDINGS_PATH))
     parser.add_argument("--output-excel", default=str(EXCEL_REPORT_PATH))
     parser.add_argument("--session", default=str(SESSION_PATH))
+    parser.add_argument("--url", default="")
+    parser.add_argument("--endpoint", default="")
+    parser.add_argument("--method", choices=["GET", "POST"], default="GET")
+    parser.add_argument("--headers", default="")
+    parser.add_argument("--payload", default="")
+    parser.add_argument("--expected-status", type=int, default=200)
+    parser.add_argument("--expected-json-key", default="")
+    parser.add_argument("--save-scenario", action="store_true")
     args = parser.parse_args()
+
+    try:
+        parsed_headers = _parse_json_object(args.headers, "--headers")
+        parsed_payload = _parse_json_object(args.payload, "--payload")
+    except ValueError as exc:
+        print(str(exc), flush=True)
+        raise SystemExit(1) from exc
+
+    str_headers = (
+        {str(k): str(v) for k, v in parsed_headers.items()}
+        if parsed_headers is not None
+        else None
+    )
 
     exit_code = run_custom_api_suite(
         scenarios_path=Path(args.scenarios),
         raw_findings_path=Path(args.input),
         excel_path=Path(args.output_excel),
         session_path=Path(args.session),
+        base_url=args.url,
+        endpoint=args.endpoint,
+        method=args.method,
+        headers=str_headers,
+        payload=parsed_payload,
+        expected_status=args.expected_status,
+        expected_json_key=args.expected_json_key,
+        save_scenario=args.save_scenario,
     )
     raise SystemExit(exit_code)
 

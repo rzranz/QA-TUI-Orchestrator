@@ -23,7 +23,6 @@ EXCEL_REPORT_PATH = OUTPUT_DIR / "Manual_Testing_Report.xlsx"
 SESSION_PATH = OUTPUT_DIR / "session.json"
 SESSION_STORAGE_PATH = OUTPUT_DIR / "session_storage.json"
 SCENARIOS_PATH = Path("tests/data/ui_scenarios.json")
-DEFAULT_BASE_URL = "https://gamez.icraftds.id"
 
 
 class UiFieldAction(BaseModel):
@@ -39,7 +38,7 @@ class UiScenario(BaseModel):
     use_saved_session: bool = False
     fields: list[UiFieldAction] = Field(default_factory=list)
     submit_selector: str | None = None
-    expected_text: str
+    expected_text: str = ""
     expected_url_contains: str | None = None
 
 
@@ -54,8 +53,13 @@ def resolve_scenario_url(url: str, base_url: str = "") -> str:
     clean = url.strip()
     if clean.startswith(("http://", "https://")):
         return clean
-    origin = (base_url or DEFAULT_BASE_URL).strip().rstrip("/") + "/"
-    return urljoin(origin, clean.lstrip("/"))
+    clean_base = base_url.strip()
+    if not clean_base:
+        raise ValueError(
+            "Base URL wajib diisi untuk path relatif (--url atau target_url di output/raw_findings.json)."
+        )
+    origin = clean_base if clean_base.endswith("/") else f"{clean_base}/"
+    return urljoin(origin, clean)
 
 
 def infer_base_url(scenarios: list[UiScenario]) -> str:
@@ -63,7 +67,7 @@ def infer_base_url(scenarios: list[UiScenario]) -> str:
         parsed = urlparse(scenario.url.strip())
         if parsed.scheme and parsed.netloc:
             return f"{parsed.scheme}://{parsed.netloc}"
-    return DEFAULT_BASE_URL
+    return ""
 
 
 def _safe_filename(raw_id: str) -> str:
@@ -100,8 +104,15 @@ def execute_ui_scenario(
 
     try:
         page = context.new_page()
+        console_errors: list[str] = []
+        page_errors: list[str] = []
+        page.on(
+            "console",
+            lambda msg: console_errors.append(msg.text) if msg.type == "error" else None,
+        )
+        page.on("pageerror", lambda exc: page_errors.append(str(exc)))
         try:
-            page.goto(target_url, wait_until="domcontentloaded", timeout=30000)
+            response = page.goto(target_url, wait_until="domcontentloaded", timeout=30000)
             try:
                 page.wait_for_load_state("networkidle", timeout=10000)
             except PlaywrightTimeoutError:
@@ -128,6 +139,19 @@ def execute_ui_scenario(
                 if scenario.expected_text.lower() not in body_text.lower():
                     failures.append(
                         f"Teks '{scenario.expected_text}' tidak ditemukan pada halaman ({final_url})"
+                    )
+            else:
+                if response is not None and response.status >= 400:
+                    failures.append(
+                        f"Halaman gagal dimuat normal: HTTP {response.status} pada {final_url}"
+                    )
+                if console_errors:
+                    failures.append(
+                        f"Halaman gagal dimuat normal: {len(console_errors)} error konsol -> {console_errors[0][:150]}"
+                    )
+                if page_errors:
+                    failures.append(
+                        f"Halaman gagal dimuat normal: {len(page_errors)} page error -> {page_errors[0][:150]}"
                     )
 
             if scenario.expected_url_contains:
@@ -160,7 +184,10 @@ def execute_ui_scenario(
             if scenario.expected_url_contains
             else ""
         )
-        actual = f"Teks '{scenario.expected_text}' ditemukan di {final_url}{url_note}."
+        if scenario.expected_text.strip():
+            actual = f"Teks '{scenario.expected_text}' ditemukan di {final_url}{url_note}."
+        else:
+            actual = f"Halaman {final_url} termuat normal tanpa error{url_note}."
         status = "Pass"
 
     return {
@@ -182,6 +209,37 @@ def _next_bug_number(bugs: list[BugItem]) -> int:
         if match:
             max_num = max(max_num, int(match.group(1)))
     return max_num + 1
+
+
+def _next_adhoc_ui_id(report: ReconReport | None) -> str:
+    max_num = 0
+    if report is not None:
+        for tc in report.test_cases:
+            match = re.fullmatch(r"UI-ADHOC-(\d+)", tc.id)
+            if match:
+                max_num = max(max_num, int(match.group(1)))
+    return f"UI-ADHOC-{max_num + 1:03d}"
+
+
+def _next_saved_ui_id(scenarios: list[UiScenario]) -> str:
+    max_num = 0
+    for scenario in scenarios:
+        match = re.fullmatch(r"UI-(\d+)", scenario.id)
+        if match:
+            max_num = max(max_num, int(match.group(1)))
+    return f"UI-{max_num + 1:03d}"
+
+
+def append_ui_scenario(scenario: UiScenario, scenarios_path: Path = SCENARIOS_PATH) -> UiScenario:
+    existing = load_ui_scenarios(scenarios_path) if scenarios_path.exists() else []
+    saved = scenario.model_copy(update={"id": _next_saved_ui_id(existing)})
+    existing.append(saved)
+    scenarios_path.parent.mkdir(parents=True, exist_ok=True)
+    scenarios_path.write_text(
+        json.dumps([item.model_dump() for item in existing], indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    return saved
 
 
 def _format_test_data(scenario: UiScenario, url: str) -> str:
@@ -215,15 +273,17 @@ def _build_test_case_item(result: dict[str, Any]) -> TestCaseItem:
     if scenario.submit_selector:
         steps_lines.append(f"{step_no}. Klik tombol submit '{scenario.submit_selector}'")
         step_no += 1
-    steps_lines.append(f"{step_no}. Verifikasi teks '{scenario.expected_text}' tampil pada halaman")
+    if scenario.expected_text.strip():
+        steps_lines.append(f"{step_no}. Verifikasi teks '{scenario.expected_text}' tampil pada halaman")
+        expected_parts = [f"Halaman menampilkan teks '{scenario.expected_text}'"]
+    else:
+        steps_lines.append(f"{step_no}. Verifikasi halaman termuat normal tanpa error")
+        expected_parts = ["Halaman termuat normal tanpa error"]
     if scenario.expected_url_contains:
         step_no += 1
         steps_lines.append(
             f"{step_no}. Verifikasi URL akhir memuat '{scenario.expected_url_contains}'"
         )
-
-    expected_parts = [f"Halaman menampilkan teks '{scenario.expected_text}'"]
-    if scenario.expected_url_contains:
         expected_parts.append(f"URL akhir memuat '{scenario.expected_url_contains}'")
 
     return TestCaseItem(
@@ -322,20 +382,70 @@ def run_custom_ui_suite(
     session_path: Path = SESSION_PATH,
     session_storage_path: Path = SESSION_STORAGE_PATH,
     evidence_dir: Path = EVIDENCE_DIR,
+    base_url: str = "",
+    path: str = "",
+    expected_text: str = "",
+    save_scenario: bool = False,
 ) -> int:
-    if not scenarios_path.exists():
-        print(f"File skenario UI tidak ditemukan: {scenarios_path}", flush=True)
+    clean_url = base_url.strip()
+    clean_path = path.strip()
+    clean_expected_text = expected_text.strip()
+
+    existing_report: ReconReport | None = None
+    if raw_findings_path.exists():
+        existing_report = ReconReport.model_validate_json(
+            raw_findings_path.read_text(encoding="utf-8")
+        )
+
+    if clean_path:
+        adhoc_scenario = UiScenario(
+            id=_next_adhoc_ui_id(existing_report),
+            name=f"Ad-hoc UI {clean_path}",
+            module="Custom UI",
+            url=clean_path,
+            use_saved_session=session_path.exists() or session_storage_path.exists(),
+            fields=[],
+            submit_selector=None,
+            expected_text=clean_expected_text,
+            expected_url_contains=None,
+        )
+        if save_scenario:
+            saved = append_ui_scenario(adhoc_scenario, scenarios_path=scenarios_path)
+            adhoc_scenario = saved
+            print(f"Skenario UI disimpan ke {scenarios_path} sebagai {saved.id}", flush=True)
+        scenarios = [adhoc_scenario]
+    else:
+        if not scenarios_path.exists():
+            print(f"File skenario UI tidak ditemukan: {scenarios_path}", flush=True)
+            return 1
+
+        scenarios = load_ui_scenarios(scenarios_path)
+        if not scenarios:
+            print(f"Tidak ada skenario UI di dalam {scenarios_path}", flush=True)
+            return 0
+
+    effective_base_url = (
+        clean_url
+        or (existing_report.target_url.strip() if existing_report else "")
+        or infer_base_url(scenarios)
+    )
+    needs_base_url = any(
+        not scenario.url.strip().startswith(("http://", "https://"))
+        for scenario in scenarios
+    )
+    if needs_base_url and not effective_base_url:
+        print(
+            "Base URL tidak ditemukan. Berikan --url atau pastikan target_url tersedia di output/raw_findings.json.",
+            flush=True,
+        )
         return 1
 
-    scenarios = load_ui_scenarios(scenarios_path)
-    if not scenarios:
-        print(f"Tidak ada skenario UI di dalam {scenarios_path}", flush=True)
-        return 0
-
-    if raw_findings_path.exists():
-        report = ReconReport.model_validate_json(raw_findings_path.read_text(encoding="utf-8"))
+    if existing_report is not None:
+        report = existing_report
+        if not report.target_url and effective_base_url:
+            report.target_url = effective_base_url
     else:
-        report = ReconReport(target_url=infer_base_url(scenarios))
+        report = ReconReport(target_url=effective_base_url)
 
     results: list[dict[str, Any]] = []
     with sync_playwright() as pw:
@@ -345,7 +455,7 @@ def run_custom_ui_suite(
                 result = execute_ui_scenario(
                     browser,
                     scenario,
-                    base_url=report.target_url,
+                    base_url=effective_base_url,
                     session_path=session_path,
                     session_storage_path=session_storage_path,
                     evidence_dir=evidence_dir,
@@ -381,6 +491,10 @@ def main() -> None:
     parser.add_argument("--session", default=str(SESSION_PATH))
     parser.add_argument("--session-storage", default=str(SESSION_STORAGE_PATH))
     parser.add_argument("--evidence-dir", default=str(EVIDENCE_DIR))
+    parser.add_argument("--url", default="")
+    parser.add_argument("--path", default="")
+    parser.add_argument("--expected-text", default="")
+    parser.add_argument("--save-scenario", action="store_true")
     args = parser.parse_args()
 
     exit_code = run_custom_ui_suite(
@@ -390,6 +504,10 @@ def main() -> None:
         session_path=Path(args.session),
         session_storage_path=Path(args.session_storage),
         evidence_dir=Path(args.evidence_dir),
+        base_url=args.url,
+        path=args.path,
+        expected_text=args.expected_text,
+        save_scenario=args.save_scenario,
     )
     raise SystemExit(exit_code)
 
