@@ -1,14 +1,17 @@
 import asyncio
 from datetime import datetime
-import os
+import json
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+from typing import Any, Callable
+from urllib.parse import urlparse
 
 from textual import events, work
 from textual.app import App, ComposeResult
 from textual.containers import Container, Horizontal, Vertical, VerticalScroll
+from textual.css.query import NoMatches
 from textual.widgets import (
     Button,
     DataTable,
@@ -23,7 +26,18 @@ from textual.widgets import (
     TabPane,
 )
 
-from src.models import ReconReport
+from src.models import BugItem, PageFinding, PerformanceResult, ReconReport, TestCaseItem
+from src.reporting.html_report_builder import HTML_REPORT_PATH, build_html_report
+from src.tui.modals import (
+    AutoRegressionModal,
+    ConfirmModal,
+    CustomScenarioModal,
+    DomainMismatchModal,
+    FindingDetailModal,
+    PerfConfigModal,
+    RecordScenarioModal,
+    open_path_in_os,
+)
 
 RAW_FINDINGS_PATH = Path("output/raw_findings.json")
 EXCEL_REPORT_PATH = Path("output/Manual_Testing_Report.xlsx")
@@ -31,13 +45,27 @@ SESSION_PATH = Path("output/session.json")
 SESSION_STORAGE_PATH = Path("output/session_storage.json")
 EVIDENCE_DIR = Path("output/evidence")
 ARCHIVE_DIR = Path("output/archive")
+LOGS_DIR = Path("output/logs")
 SCENARIO_DATA_DIR = Path("tests/data")
 COMPACT_BREAKPOINT = 110
-RECORD_STATUS_OPTIONS: list[tuple[str, str]] = [
-    ("Pass", "Pass"),
-    ("Fail", "Fail"),
-    ("Blocked", "Blocked"),
+
+FINDINGS_FILTER_OPTIONS: list[tuple[str, str]] = [
+    ("Semua Temuan", "all"),
+    ("Fail & Bugs Saja", "issues"),
+    ("Pages", "page"),
+    ("Test Cases", "testcase"),
+    ("Bugs", "bug"),
+    ("Performance", "performance"),
 ]
+
+
+def is_valid_http_url(url: str) -> bool:
+    parsed = urlparse(url.strip())
+    return parsed.scheme in ("http", "https") and bool(parsed.netloc)
+
+
+def extract_host(url: str) -> str:
+    return urlparse(url.strip()).netloc.lower()
 
 
 def archive_findings(
@@ -81,9 +109,147 @@ def archive_findings(
     return archive_dir, moved_findings, moved_evidence, moved_excel
 
 
+def clear_saved_session(
+    session_path: Path = SESSION_PATH,
+    session_storage_path: Path = SESSION_STORAGE_PATH,
+) -> int:
+    removed = 0
+    for path in (session_path, session_storage_path):
+        if path.exists():
+            path.unlink()
+            removed += 1
+    return removed
+
+
+def format_session_kpi(
+    session_path: Path = SESSION_PATH,
+    session_storage_path: Path = SESSION_STORAGE_PATH,
+) -> str:
+    mtimes: list[float] = []
+    for path in (session_path, session_storage_path):
+        if path.exists():
+            try:
+                mtimes.append(path.stat().st_mtime)
+            except OSError:
+                pass
+    if not mtimes:
+        return "Guest"
+    latest = datetime.fromtimestamp(max(mtimes)).strftime("%H:%M")
+    return f"Auth ({latest})"
+
+
+def resolve_evidence_path(evidence: str) -> Path | None:
+    clean = (evidence or "").strip()
+    if not clean or clean.upper() == "N/A":
+        return None
+    candidate = Path(clean)
+    if candidate.exists():
+        return candidate
+    under_output = Path("output") / clean
+    if under_output.exists():
+        return under_output
+    under_evidence = EVIDENCE_DIR / candidate.name
+    if under_evidence.exists():
+        return under_evidence
+    return None
+
+
+def format_finding_detail(category: str, item: Any) -> tuple[str, str, Path | None]:
+    if category == "Page" and isinstance(item, PageFinding):
+        lines = [
+            f"URL             : {item.url}",
+            f"Title           : {item.title or '-'}",
+            f"Auth Mode       : {item.auth_mode}",
+            f"Mobile Overflow : {'Ya' if item.mobile_overflow else 'Tidak'}",
+            f"Forms Detected  : {len(item.forms)}",
+            f"Screenshot      : {item.screenshot or 'N/A'}",
+            "",
+            f"Console Errors ({len(item.console_errors)}):",
+        ]
+        if item.console_errors:
+            lines.extend(f"  - {err}" for err in item.console_errors)
+        else:
+            lines.append("  (tidak ada)")
+        lines.append("")
+        lines.append(f"Network Errors >=400 ({len(item.network_errors)}):")
+        if item.network_errors:
+            lines.extend(f"  - {err}" for err in item.network_errors)
+        else:
+            lines.append("  (tidak ada)")
+        return f"Detail Page — {item.url}", "\n".join(lines), resolve_evidence_path(item.screenshot)
+
+    if category == "TestCase" and isinstance(item, TestCaseItem):
+        lines = [
+            f"ID           : {item.id}",
+            f"Module       : {item.module}",
+            f"Type         : {item.test_type}",
+            f"Source       : {item.source}",
+            f"Status       : {item.status}",
+            f"Title        : {item.title}",
+            f"Pre-Condition: {item.pre_condition}",
+            f"Test Data    : {item.test_data}",
+            f"Evidence     : {item.evidence}",
+            "",
+            "Steps:",
+            item.steps,
+            "",
+            "Expected:",
+            item.expected,
+            "",
+            "Actual:",
+            item.actual,
+        ]
+        return f"Test Case {item.id} ({item.status})", "\n".join(lines), resolve_evidence_path(item.evidence)
+
+    if category == "Bug" and isinstance(item, BugItem):
+        lines = [
+            f"ID        : {item.id}",
+            f"Module    : {item.module}",
+            f"Severity  : {item.severity}",
+            f"Priority  : {item.priority}",
+            f"Source    : {item.source} ({item.auth_mode})",
+            f"Title     : {item.title}",
+            f"Evidence  : {item.evidence}",
+            "",
+            "Steps to Reproduce:",
+            item.steps,
+            "",
+            "Expected:",
+            item.expected,
+            "",
+            "Actual:",
+            item.actual,
+        ]
+        return f"Bug {item.id} [{item.severity}]", "\n".join(lines), resolve_evidence_path(item.evidence)
+
+    if category == "Performance" and isinstance(item, PerformanceResult):
+        lines = [
+            f"Executed At  : {item.executed_at or '-'}",
+            f"Config       : {item.vus} VUs / {item.duration_sec}s",
+            f"Status       : {item.status}",
+            f"Total Req    : {item.total_requests} (Failed: {item.failed_requests}, Err: {item.error_rate * 100:.2f}%)",
+            f"Latency (ms) : Min {item.min_ms:.2f} | Avg {item.avg_latency_ms:.2f} | P90 {item.p90_ms:.2f} | P95 {item.p95_latency_ms:.2f} | Max {item.max_ms:.2f}",
+            f"Throughput   : {item.requests_per_second:.2f} RPS",
+            f"Summary      : {item.bottleneck_summary or '-'}",
+            "",
+            f"URLs Tested ({len(item.urls_tested)}):",
+        ]
+        lines.extend(f"  - {url}" for url in item.urls_tested)
+        if item.routes:
+            lines.append("")
+            lines.append("Route Breakdown:")
+            for route in item.routes:
+                lines.append(
+                    f"  - {route.path}: {route.hits} hits, P95 {route.p95_ms:.1f}ms, Err {route.error_rate * 100:.1f}% [{route.status}]"
+                )
+        return "Detail Performance (k6)", "\n".join(lines), None
+
+    return f"Detail {category}", str(item), None
+
+
 class QATuiApp(App):
     TITLE = "QA tools"
-    SUB_TITLE = "Recon • Record • AI Synthesis • Excel Report"
+    SUB_TITLE = "Recon • Record • Custom API/UI • Regression • Perf • AI Excel"
 
     CSS = """
     Screen {
@@ -243,6 +409,21 @@ class QATuiApp(App):
         color: #090d16;
     }
 
+    Button.btn-danger {
+        background: #0f172a;
+        color: #f8fafc;
+        border: solid #334155;
+    }
+
+    Button.btn-danger:hover {
+        border: solid #38bdf8;
+        color: #38bdf8;
+    }
+
+    Button:disabled {
+        opacity: 0.45;
+    }
+
     TabbedContent {
         height: 1fr;
         background: #0f172a;
@@ -280,6 +461,34 @@ class QATuiApp(App):
         background: #0f172a;
     }
 
+    #findings-toolbar, #log-toolbar {
+        height: auto;
+        margin-bottom: 1;
+    }
+
+    #findings-filter {
+        width: 24;
+        margin-right: 1;
+        margin-bottom: 0;
+    }
+
+    #findings-search {
+        width: 1fr;
+        margin-bottom: 0;
+    }
+
+    #log-toolbar Button {
+        width: auto;
+        min-width: 16;
+        margin-right: 1;
+        margin-bottom: 0;
+    }
+
+    #findings-hint {
+        color: #94a3b8;
+        margin-bottom: 1;
+    }
+
     #findings-table {
         height: 1fr;
         background: #090d16;
@@ -308,12 +517,27 @@ class QATuiApp(App):
 
     BINDINGS = [
         ("q", "quit", "Keluar"),
-        ("r", "refresh_summary", "Refresh Ringkasan"),
+        ("r", "refresh_summary", "Refresh"),
+        ("x", "stop_worker", "Stop Worker"),
     ]
 
     def __init__(self) -> None:
         super().__init__()
         self._worker_status = "Idle"
+        self._worker_running = False
+        self._worker_aborted = False
+        self._active_proc: asyncio.subprocess.Process | None = None
+        self._row_items: dict[str, tuple[str, Any]] = {}
+        self._log_lines: list[str] = []
+        self._last_record_config: dict[str, str] = {
+            "module": "General",
+            "title": "Manual Flow",
+            "status": "Pass",
+        }
+        self._last_perf_config: dict[str, str] = {
+            "vus": "10",
+            "duration": "10",
+        }
 
     def compose(self) -> ComposeResult:
         yield Header()
@@ -341,41 +565,58 @@ class QATuiApp(App):
                 yield Input(placeholder="https://example.com", id="target-url")
                 yield Label("Max Depth", classes="field-label")
                 yield Input(value="2", placeholder="2", id="max-depth")
-                yield Label("Record Module", classes="field-label")
-                yield Input(value="General", placeholder="Module", id="record-module")
-                yield Label("Record Title", classes="field-label")
-                yield Input(value="Manual Flow", placeholder="Test Title", id="record-title")
-                yield Label("Record Status", classes="field-label")
-                yield Select(
-                    RECORD_STATUS_OPTIONS,
-                    value="Pass",
-                    allow_blank=False,
-                    id="record-status",
-                )
-                yield Label("Perf VUs", classes="field-label")
-                yield Input(value="10", placeholder="10", id="perf-vus")
-                yield Label("Perf Duration (s)", classes="field-label")
-                yield Input(value="10", placeholder="10", id="perf-duration")
 
-                yield Label("Aksi Orkestrasi", classes="section-title")
-                yield Button("1. Auth (Login Manual)", id="btn-auth")
-                yield Button("2. Recon (Read-Only Crawl)", id="btn-recon")
-                yield Button("3. Record (Rekam Aksi)", id="btn-record")
-                yield Button("4. Export Excel Direct", id="btn-export-excel")
-                yield Button("5. AI Synthesis + Excel", id="btn-ai-excel", classes="btn-accent")
-                yield Button("6. Buka Laporan Excel", id="btn-open-excel")
-                yield Button("7. Run Auto Regression (pytest)", id="btn-auto-regression")
-                yield Button("8. Run Guarded Perf (k6)", id="btn-perf-k6")
-                yield Button("9. Archive & Reset Findings", id="btn-archive-reset")
-                yield Button("10. Run Custom API (JSON)", id="btn-custom-api")
-                yield Button("11. Run Custom UI (JSON)", id="btn-custom-ui")
-                yield Button("12. Open Scenario Data (JSON)", id="btn-open-scenario-data")
+                yield Label("1. Setup & Explore", classes="section-title")
+                yield Button("Auth (Login Manual)", id="btn-auth")
+                yield Button("Recon (Read-Only Crawl)", id="btn-recon")
+                yield Button("Clear Session (Switch Guest)", id="btn-clear-session")
+
+                yield Label("2. Testing & Verification", classes="section-title")
+                yield Button("Record (Manual Flow)", id="btn-record")
+                yield Button("Custom API (Ad-hoc / JSON)", id="btn-custom-api")
+                yield Button("Custom UI (Ad-hoc / JSON)", id="btn-custom-ui")
+                yield Button("Auto Regression (pytest)", id="btn-auto-regression")
+                yield Button("Guarded Perf (k6)", id="btn-perf-k6")
+
+                yield Label("3. Reporting & Data", classes="section-title")
+                yield Button("Export Excel Direct", id="btn-export-excel")
+                yield Button("AI Synthesis + Excel", id="btn-ai-excel", classes="btn-accent")
+                yield Button("Buka Laporan Excel", id="btn-open-excel")
+                yield Button("Export & Buka HTML Report", id="btn-export-html")
+                yield Button("Open Scenario Data (JSON)", id="btn-open-scenario-data")
+                yield Button("Archive & Reset Findings", id="btn-archive-reset", classes="btn-danger")
+
+                yield Label("Kontrol Worker", classes="section-title")
+                yield Button("Stop Active Worker (x)", id="btn-stop-worker", disabled=True)
 
             with Vertical(id="right-panel"):
                 with TabbedContent(id="right-tabs"):
                     with TabPane("Ringkasan Temuan & Test Cases", id="tab-findings"):
-                        yield DataTable(id="findings-table", zebra_stripes=True)
+                        with Horizontal(id="findings-toolbar"):
+                            yield Select(
+                                FINDINGS_FILTER_OPTIONS,
+                                value="all",
+                                allow_blank=False,
+                                id="findings-filter",
+                            )
+                            yield Input(
+                                placeholder="Cari URL, ID, modul, detail, atau status...",
+                                id="findings-search",
+                            )
+                        yield Static(
+                            "Pilih baris lalu tekan Enter / klik untuk inspeksi detail & evidence.",
+                            id="findings-hint",
+                        )
+                        yield DataTable(
+                            id="findings-table",
+                            zebra_stripes=True,
+                            cursor_type="row",
+                        )
                     with TabPane("Live Execution Log", id="tab-logs"):
+                        with Horizontal(id="log-toolbar"):
+                            yield Button("Copy Log", id="btn-copy-log")
+                            yield Button("Export Log", id="btn-export-log")
+                            yield Button("Clear Log", id="btn-clear-log")
                         yield RichLog(id="process-log", highlight=True, markup=True)
         yield Footer()
 
@@ -397,19 +638,31 @@ class QATuiApp(App):
             main_layout.remove_class("stacked")
 
     def load_initial_target(self) -> None:
-        if not RAW_FINDINGS_PATH.exists():
+        report = self._read_current_report()
+        if report is None:
             return
+        url_input = self.query_one("#target-url", Input)
+        if report.target_url and not url_input.value:
+            url_input.value = report.target_url
+
+    def _read_current_report(self) -> ReconReport | None:
+        if not RAW_FINDINGS_PATH.exists():
+            return None
         try:
-            report = ReconReport.model_validate_json(RAW_FINDINGS_PATH.read_text(encoding="utf-8"))
-            url_input = self.query_one("#target-url", Input)
-            if report.target_url and not url_input.value:
-                url_input.value = report.target_url
+            return ReconReport.model_validate_json(RAW_FINDINGS_PATH.read_text(encoding="utf-8"))
         except Exception:
-            pass
+            return None
+
+    def _set_worker_state(self, running: bool, label: str = "Idle") -> None:
+        self._worker_running = running
+        self._worker_status = label
+        self.query_one("#kpi-worker", Static).update(self._worker_status)
+        self.query_one("#btn-stop-worker", Button).disabled = not running
 
     def update_kpi_strip(self, report: ReconReport | None) -> None:
-        session_active = SESSION_PATH.exists() or SESSION_STORAGE_PATH.exists()
-        self.query_one("#kpi-session", Static).update("Auth" if session_active else "Guest")
+        self.query_one("#kpi-session", Static).update(
+            format_session_kpi(SESSION_PATH, SESSION_STORAGE_PATH)
+        )
         self.query_one("#kpi-worker", Static).update(self._worker_status)
 
         if report is None:
@@ -434,9 +687,53 @@ class QATuiApp(App):
     def action_refresh_summary(self) -> None:
         self.refresh_summary_table()
 
+    def action_stop_worker(self) -> None:
+        if not self._worker_running or self._active_proc is None:
+            self.notify("Tidak ada worker aktif yang sedang berjalan.")
+            return
+        self._worker_aborted = True
+        try:
+            self._active_proc.terminate()
+            self.log_message("[bold #38bdf8]>>> Menghentikan worker aktif atas permintaan user...[/bold #38bdf8]")
+            self.notify("Menghentikan worker aktif...", severity="warning")
+        except ProcessLookupError:
+            pass
+        except Exception as exc:
+            self.log_message(f"[bold #f8fafc]Gagal menghentikan worker: {exc}[/bold #f8fafc]")
+
+    def _matches_filter_and_search(
+        self,
+        category: str,
+        row_values: tuple[str, str, str, str, str],
+        is_issue: bool,
+    ) -> bool:
+        filter_val = str(self.query_one("#findings-filter", Select).value or "all")
+        query = self.query_one("#findings-search", Input).value.strip().lower()
+
+        if filter_val == "issues" and not is_issue:
+            return False
+        if filter_val == "page" and category != "Page":
+            return False
+        if filter_val == "testcase" and category != "TestCase":
+            return False
+        if filter_val == "bug" and category != "Bug":
+            return False
+        if filter_val == "performance" and category != "Performance":
+            return False
+
+        if query:
+            haystack = " ".join(row_values).lower()
+            if query not in haystack:
+                return False
+        return True
+
     def refresh_summary_table(self) -> None:
-        table = self.query_one("#findings-table", DataTable)
+        try:
+            table = self.query_one("#findings-table", DataTable)
+        except NoMatches:
+            return
         table.clear()
+        self._row_items.clear()
 
         if not RAW_FINDINGS_PATH.exists():
             self.update_kpi_strip(None)
@@ -452,15 +749,20 @@ class QATuiApp(App):
 
         self.update_kpi_strip(report)
 
-        table.add_row(
-            "Summary",
-            report.target_url,
-            f"Pages: {len(report.pages)} | TC: {len(report.test_cases)} | Bugs: {len(report.bugs)}",
-            report.last_updated or "-",
-            "Loaded",
-        )
+        filter_val = str(self.query_one("#findings-filter", Select).value or "all")
+        query = self.query_one("#findings-search", Input).value.strip()
 
-        for page in report.pages:
+        if filter_val == "all" and not query:
+            table.add_row(
+                "Summary",
+                report.target_url,
+                f"Pages: {len(report.pages)} | TC: {len(report.test_cases)} | Bugs: {len(report.bugs)}",
+                report.last_updated or "-",
+                "Loaded",
+            )
+
+        added = 0
+        for idx, page in enumerate(report.pages):
             err_detail = (
                 f"Console: {len(page.console_errors)}, "
                 f"Net>=400: {len(page.network_errors)}, "
@@ -471,23 +773,40 @@ class QATuiApp(App):
                 if page.mobile_overflow
                 else ("Issue" if (page.console_errors or page.network_errors) else "OK")
             )
-            table.add_row("Page", page.url, err_detail, page.auth_mode, status)
+            row = ("Page", page.url, err_detail, page.auth_mode, status)
+            is_issue = status != "OK"
+            if self._matches_filter_and_search("Page", row, is_issue):
+                key = f"page-{idx}"
+                table.add_row(*row, key=key)
+                self._row_items[key] = ("Page", page)
+                added += 1
 
-        for tc in report.test_cases:
-            table.add_row("TestCase", f"{tc.id} - {tc.module}", tc.title, tc.source, tc.status)
+        for idx, tc in enumerate(report.test_cases):
+            row = ("TestCase", f"{tc.id} - {tc.module}", tc.title, tc.source, tc.status)
+            is_issue = tc.status in ("Fail", "Blocked")
+            if self._matches_filter_and_search("TestCase", row, is_issue):
+                key = f"tc-{idx}"
+                table.add_row(*row, key=key)
+                self._row_items[key] = ("TestCase", tc)
+                added += 1
 
-        for bug in report.bugs:
-            table.add_row(
+        for idx, bug in enumerate(report.bugs):
+            row = (
                 "Bug",
                 f"{bug.id} - {bug.module}",
                 bug.title,
                 f"{bug.source} / {bug.auth_mode}",
                 bug.severity,
             )
+            if self._matches_filter_and_search("Bug", row, True):
+                key = f"bug-{idx}"
+                table.add_row(*row, key=key)
+                self._row_items[key] = ("Bug", bug)
+                added += 1
 
         if report.performance is not None:
             perf = report.performance
-            table.add_row(
+            row = (
                 "Performance",
                 f"k6 ({perf.vus} VUs / {perf.duration_sec}s)",
                 (
@@ -499,6 +818,31 @@ class QATuiApp(App):
                 f"{len(perf.urls_tested)} URLs",
                 perf.status,
             )
+            is_issue = perf.status in ("Fail", "Blocked")
+            if self._matches_filter_and_search("Performance", row, is_issue):
+                key = "perf-0"
+                table.add_row(*row, key=key)
+                self._row_items[key] = ("Performance", perf)
+                added += 1
+
+        if added == 0 and (filter_val != "all" or query):
+            table.add_row("Info", "Filter aktif", "Tidak ada item yang cocok dengan filter/pencarian.", "-", "-")
+
+    def on_select_changed(self, event: Select.Changed) -> None:
+        if event.select.id == "findings-filter" and self.is_mounted:
+            self.refresh_summary_table()
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        if event.input.id == "findings-search" and self.is_mounted:
+            self.refresh_summary_table()
+
+    def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
+        row_key = str(event.row_key.value) if event.row_key is not None else ""
+        if row_key not in self._row_items:
+            return
+        category, item = self._row_items[row_key]
+        title, detail_text, evidence_path = format_finding_detail(category, item)
+        self.push_screen(FindingDetailModal(title, detail_text, evidence_path))
 
     def get_target_url(self) -> str:
         return self.query_one("#target-url", Input).value.strip()
@@ -507,77 +851,138 @@ class QATuiApp(App):
         raw = self.query_one("#max-depth", Input).value.strip()
         return raw if raw.isdigit() else "2"
 
-    def get_record_status(self) -> str:
-        value = self.query_one("#record-status", Select).value
-        return str(value) if value in ("Pass", "Fail", "Blocked") else "Pass"
-
-    def get_perf_vus(self) -> str:
-        raw = self.query_one("#perf-vus", Input).value.strip()
-        return raw if raw.isdigit() and int(raw) > 0 else "10"
-
-    def get_perf_duration(self) -> str:
-        raw = self.query_one("#perf-duration", Input).value.strip()
-        return raw if raw.isdigit() and int(raw) > 0 else "10"
-
     def focus_log_tab(self) -> None:
         self.query_one("#right-tabs", TabbedContent).active = "tab-logs"
 
-    def log_message(self, message: str) -> None:
+    def log_message(self, message: str, plain_text: str | None = None) -> None:
         self.query_one("#process-log", RichLog).write(message)
+        self._log_lines.append(plain_text if plain_text is not None else message)
+
+    def _ensure_idle_worker(self) -> bool:
+        if self._worker_running:
+            self.notify(
+                f"Worker '{self._worker_status}' masih berjalan. Tekan Stop (x) terlebih dahulu.",
+                severity="warning",
+            )
+            return False
+        return True
+
+    def _validate_target_url(self, action_name: str) -> str | None:
+        target_url = self.get_target_url()
+        if not target_url:
+            self.focus_log_tab()
+            self.log_message(f"[#38bdf8]Target URL wajib diisi sebelum menjalankan {action_name}.[/#38bdf8]")
+            self.notify(f"Target URL wajib diisi untuk {action_name}.", severity="warning")
+            return None
+        if not is_valid_http_url(target_url):
+            self.focus_log_tab()
+            self.log_message(
+                f"[#38bdf8]Format Target URL tidak valid: '{target_url}'. Gunakan skema http:// atau https://.[/#38bdf8]"
+            )
+            self.notify("Target URL harus diawali http:// atau https://", severity="error")
+            return None
+        return target_url
+
+    def _guard_domain_and_run(self, target_url: str, proceed: Callable[[], None]) -> None:
+        report = self._read_current_report()
+        if report and report.target_url:
+            current_host = extract_host(report.target_url)
+            new_host = extract_host(target_url)
+            if current_host and new_host and current_host != new_host:
+                def _on_choice(choice: str | None) -> None:
+                    if choice == "archive":
+                        self._perform_archive_reset()
+                        proceed()
+                    elif choice == "continue":
+                        proceed()
+
+                self.push_screen(
+                    DomainMismatchModal(report.target_url, target_url),
+                    callback=_on_choice,
+                )
+                return
+        proceed()
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         button_id = event.button.id
-        target_url = self.get_target_url()
+
+        if button_id == "btn-stop-worker":
+            self.action_stop_worker()
+            return
+        if button_id == "btn-copy-log":
+            self.copy_execution_log()
+            return
+        if button_id == "btn-clear-log":
+            self.query_one("#process-log", RichLog).clear()
+            self._log_lines.clear()
+            self.notify("Log dibersihkan.")
+            return
+        if button_id == "btn-export-log":
+            self.export_execution_log()
+            return
+        if button_id == "btn-open-excel":
+            self.open_excel_report()
+            return
+        if button_id == "btn-export-html":
+            self.export_and_open_html_report()
+            return
+        if button_id == "btn-open-scenario-data":
+            self.open_scenario_data_dir()
+            return
+        if button_id == "btn-clear-session":
+            self.request_clear_session()
+            return
+        if button_id == "btn-archive-reset":
+            self.request_archive_reset()
+            return
+
+        if not self._ensure_idle_worker():
+            return
 
         if button_id == "btn-auth":
+            target_url = self._validate_target_url("Auth")
             if not target_url:
-                self.focus_log_tab()
-                self.log_message("[#38bdf8]Target URL wajib diisi sebelum menjalankan Auth.[/#38bdf8]")
                 return
-            self.run_worker_command(
-                "Auth",
-                [sys.executable, "-m", "src.workers.recon_worker", "--auth", target_url],
+            self._guard_domain_and_run(
+                target_url,
+                lambda: self.run_worker_command(
+                    "Auth",
+                    [sys.executable, "-m", "src.workers.recon_worker", "--auth", target_url],
+                ),
             )
         elif button_id == "btn-recon":
+            target_url = self._validate_target_url("Recon")
             if not target_url:
-                self.focus_log_tab()
-                self.log_message("[#38bdf8]Target URL wajib diisi sebelum menjalankan Recon.[/#38bdf8]")
                 return
-            self.run_worker_command(
-                "Recon",
-                [
-                    sys.executable,
-                    "-m",
-                    "src.workers.recon_worker",
-                    "--scan",
-                    target_url,
-                    "--max-depth",
-                    self.get_max_depth(),
-                ],
+            self._guard_domain_and_run(
+                target_url,
+                lambda: self.run_worker_command(
+                    "Recon",
+                    [
+                        sys.executable,
+                        "-m",
+                        "src.workers.recon_worker",
+                        "--scan",
+                        target_url,
+                        "--max-depth",
+                        self.get_max_depth(),
+                    ],
+                ),
             )
         elif button_id == "btn-record":
+            target_url = self._validate_target_url("Record")
             if not target_url:
-                self.focus_log_tab()
-                self.log_message("[#38bdf8]Target URL wajib diisi sebelum menjalankan Record.[/#38bdf8]")
                 return
-            module = self.query_one("#record-module", Input).value.strip() or "General"
-            title = self.query_one("#record-title", Input).value.strip() or "Manual Flow"
-            status = self.get_record_status()
-            self.run_worker_command(
-                "Record",
-                [
-                    sys.executable,
-                    "-m",
-                    "src.workers.record_worker",
-                    "--record",
-                    target_url,
-                    "--module",
-                    module,
-                    "--title",
-                    title,
-                    "--status",
-                    status,
-                ],
+            self._guard_domain_and_run(
+                target_url,
+                lambda: self.push_screen(
+                    RecordScenarioModal(
+                        default_module=self._last_record_config["module"],
+                        default_title=self._last_record_config["title"],
+                        default_status=self._last_record_config["status"],
+                    ),
+                    callback=lambda payload: self._on_record_submitted(target_url, payload),
+                ),
             )
         elif button_id == "btn-export-excel":
             if not RAW_FINDINGS_PATH.exists():
@@ -585,28 +990,35 @@ class QATuiApp(App):
                 self.log_message(
                     f"[#38bdf8]File temuan belum tersedia untuk export: {RAW_FINDINGS_PATH}[/#38bdf8]"
                 )
+                self.notify("Belum ada data temuan untuk di-export.", severity="warning")
                 return
             self.run_worker_command(
                 "Export Excel",
                 [sys.executable, "-m", "src.reporting.report_builder"],
             )
         elif button_id == "btn-ai-excel":
+            if not RAW_FINDINGS_PATH.exists():
+                self.focus_log_tab()
+                self.log_message(
+                    f"[#38bdf8]File temuan belum tersedia untuk AI Synthesis: {RAW_FINDINGS_PATH}[/#38bdf8]"
+                )
+                self.notify("Jalankan Recon/Record dulu sebelum AI Synthesis.", severity="warning")
+                return
             self.run_worker_command(
                 "AI + Excel",
                 [sys.executable, "-m", "src.ai.ai_synthesizer"],
             )
-        elif button_id == "btn-open-excel":
-            self.open_excel_report()
         elif button_id == "btn-auto-regression":
             if not RAW_FINDINGS_PATH.exists():
                 self.focus_log_tab()
                 self.log_message(
                     f"[#38bdf8]File temuan belum tersedia untuk Auto Regression: {RAW_FINDINGS_PATH}[/#38bdf8]"
                 )
+                self.notify("Belum ada data temuan untuk Auto Regression.", severity="warning")
                 return
-            self.run_worker_command(
-                "Auto Regression",
-                [sys.executable, "-m", "src.workers.auto_runner"],
+            self.push_screen(
+                AutoRegressionModal(),
+                callback=self._on_auto_regression_submitted,
             )
         elif button_id == "btn-perf-k6":
             if not RAW_FINDINGS_PATH.exists():
@@ -614,41 +1026,181 @@ class QATuiApp(App):
                 self.log_message(
                     f"[#38bdf8]File temuan belum tersedia untuk Guarded Perf (k6): {RAW_FINDINGS_PATH}[/#38bdf8]"
                 )
+                self.notify("Jalankan Recon terlebih dahulu sebelum Perf k6.", severity="warning")
                 return
-            self.run_worker_command(
-                "Guarded Perf (k6)",
-                [
-                    sys.executable,
-                    "-m",
-                    "src.workers.perf_runner",
-                    "--vus",
-                    self.get_perf_vus(),
-                    "--duration",
-                    self.get_perf_duration(),
-                ],
+            self.push_screen(
+                PerfConfigModal(
+                    default_vus=self._last_perf_config["vus"],
+                    default_duration=self._last_perf_config["duration"],
+                ),
+                callback=self._on_perf_submitted,
             )
-        elif button_id == "btn-archive-reset":
-            self.archive_and_reset_findings()
         elif button_id == "btn-custom-api":
-            self.run_worker_command(
-                "Custom API (JSON)",
-                [sys.executable, "-m", "src.workers.custom_api_runner"],
+            self.push_screen(
+                CustomScenarioModal("api", default_url=self.get_target_url()),
+                callback=self._on_custom_api_submitted,
             )
         elif button_id == "btn-custom-ui":
-            self.run_worker_command(
-                "Custom UI (JSON)",
-                [sys.executable, "-m", "src.workers.custom_ui_runner"],
+            self.push_screen(
+                CustomScenarioModal("ui", default_url=self.get_target_url()),
+                callback=self._on_custom_ui_submitted,
             )
-        elif button_id == "btn-open-scenario-data":
-            self.open_scenario_data_dir()
+
+    def _on_auto_regression_submitted(self, mode: str | None) -> None:
+        if mode is None or not self._ensure_idle_worker():
+            return
+        mode_labels = {
+            "pending": "Auto Regression (Pending)",
+            "failed": "Auto Regression (Re-test Fail)",
+            "all": "Auto Regression (All)",
+        }
+        self.run_worker_command(
+            mode_labels.get(mode, "Auto Regression"),
+            [sys.executable, "-m", "src.workers.auto_runner", "--mode", mode],
+        )
+
+    def _on_record_submitted(self, target_url: str, payload: dict | None) -> None:
+        if payload is None or not self._ensure_idle_worker():
+            return
+        module = str(payload.get("module") or "General").strip() or "General"
+        title = str(payload.get("title") or "Manual Flow").strip() or "Manual Flow"
+        status = str(payload.get("status") or "Pass")
+        self._last_record_config = {"module": module, "title": title, "status": status}
+        self.run_worker_command(
+            "Record",
+            [
+                sys.executable,
+                "-m",
+                "src.workers.record_worker",
+                "--record",
+                target_url,
+                "--module",
+                module,
+                "--title",
+                title,
+                "--status",
+                status,
+            ],
+        )
+
+    def _on_perf_submitted(self, payload: dict | None) -> None:
+        if payload is None or not self._ensure_idle_worker():
+            return
+        vus = str(payload.get("vus") or "10").strip()
+        duration = str(payload.get("duration") or "10").strip()
+        if not (vus.isdigit() and int(vus) > 0) or not (duration.isdigit() and int(duration) > 0):
+            self.focus_log_tab()
+            self.log_message("[#38bdf8]VUs dan Duration harus berupa angka positif.[/#38bdf8]")
+            self.notify("VUs dan Duration harus berupa angka positif.", severity="error")
+            return
+        self._last_perf_config = {"vus": vus, "duration": duration}
+        self.run_worker_command(
+            "Guarded Perf (k6)",
+            [
+                sys.executable,
+                "-m",
+                "src.workers.perf_runner",
+                "--vus",
+                vus,
+                "--duration",
+                duration,
+            ],
+        )
+
+    def _on_custom_api_submitted(self, payload: dict | None) -> None:
+        if payload is None or not self._ensure_idle_worker():
+            return
+        base_url = str(payload.get("base_url") or "").strip()
+        method = str(payload.get("method") or "GET").strip().upper()
+        endpoint = str(payload.get("endpoint") or "").strip()
+        expected_status = str(payload.get("expected_status") or "").strip()
+        expected_json_key = str(payload.get("expected_json_key") or "").strip()
+        headers = str(payload.get("headers") or "").strip()
+        body_payload = str(payload.get("payload") or "").strip()
+        save_scenario = bool(payload.get("save_scenario"))
+
+        if base_url and not is_valid_http_url(base_url):
+            self.focus_log_tab()
+            self.log_message(f"[#38bdf8]Base URL tidak valid: {base_url}[/#38bdf8]")
+            self.notify("Base URL harus diawali http:// atau https://", severity="error")
+            return
+
+        for label_name, raw_json in (("Headers", headers), ("Payload", body_payload)):
+            if raw_json:
+                try:
+                    parsed = json.loads(raw_json)
+                    if not isinstance(parsed, dict):
+                        raise ValueError("harus berupa JSON object")
+                except Exception as exc:
+                    self.focus_log_tab()
+                    self.log_message(f"[#38bdf8]{label_name} JSON tidak valid: {exc}[/#38bdf8]")
+                    self.notify(f"{label_name} harus berupa JSON object valid.", severity="error")
+                    return
+
+        cmd = [sys.executable, "-m", "src.workers.custom_api_runner"]
+        if base_url:
+            cmd.extend(["--url", base_url])
+        if endpoint:
+            cmd.extend(["--endpoint", endpoint])
+            if method in ("GET", "POST"):
+                cmd.extend(["--method", method])
+            if expected_status:
+                if not expected_status.isdigit():
+                    self.focus_log_tab()
+                    self.log_message(
+                        f"[#38bdf8]Expected Status harus berupa angka, diterima: {expected_status}[/#38bdf8]"
+                    )
+                    self.notify("Expected Status harus berupa angka.", severity="error")
+                    return
+                cmd.extend(["--expected-status", expected_status])
+            if expected_json_key:
+                cmd.extend(["--expected-json-key", expected_json_key])
+            if headers:
+                cmd.extend(["--headers", headers])
+            if body_payload:
+                cmd.extend(["--payload", body_payload])
+            if save_scenario:
+                cmd.append("--save-scenario")
+
+        label = "Custom API (Ad-hoc)" if endpoint else "Custom API (JSON)"
+        self.run_worker_command(label, cmd)
+
+    def _on_custom_ui_submitted(self, payload: dict | None) -> None:
+        if payload is None or not self._ensure_idle_worker():
+            return
+        base_url = str(payload.get("base_url") or "").strip()
+        path = str(payload.get("path") or "").strip()
+        expected_text = str(payload.get("expected_text") or "").strip()
+        save_scenario = bool(payload.get("save_scenario"))
+
+        if base_url and not is_valid_http_url(base_url):
+            self.focus_log_tab()
+            self.log_message(f"[#38bdf8]Base URL tidak valid: {base_url}[/#38bdf8]")
+            self.notify("Base URL harus diawali http:// atau https://", severity="error")
+            return
+
+        cmd = [sys.executable, "-m", "src.workers.custom_ui_runner"]
+        if base_url:
+            cmd.extend(["--url", base_url])
+        if path:
+            cmd.extend(["--path", path])
+            if expected_text:
+                cmd.extend(["--expected-text", expected_text])
+            if save_scenario:
+                cmd.append("--save-scenario")
+
+        label = "Custom UI (Ad-hoc)" if path else "Custom UI (JSON)"
+        self.run_worker_command(label, cmd)
 
     @work(exclusive=True)
     async def run_worker_command(self, label: str, cmd: list[str]) -> None:
         self.focus_log_tab()
-        self._worker_status = f"Run: {label}"
-        self.query_one("#kpi-worker", Static).update(self._worker_status)
-        log = self.query_one("#process-log", RichLog)
-        log.write(f"[bold #38bdf8]>>> Menjalankan {label}:[/bold #38bdf8] {' '.join(cmd)}")
+        self._worker_aborted = False
+        self._set_worker_state(True, f"Run: {label}")
+        self.log_message(
+            f"[bold #38bdf8]>>> Menjalankan {label}:[/bold #38bdf8] {' '.join(cmd)}",
+            plain_text=f">>> Menjalankan {label}: {' '.join(cmd)}",
+        )
 
         try:
             proc = await asyncio.create_subprocess_exec(
@@ -656,77 +1208,187 @@ class QATuiApp(App):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
             )
+            self._active_proc = proc
             assert proc.stdout is not None
             while True:
                 line = await proc.stdout.readline()
                 if not line:
                     break
-                log.write(line.decode("utf-8", errors="replace").rstrip())
+                decoded = line.decode("utf-8", errors="replace").rstrip()
+                self.log_message(decoded, plain_text=decoded)
 
             return_code = await proc.wait()
-            if return_code == 0:
-                log.write(f"[bold #38bdf8]<<< {label} selesai (exit code 0).[/bold #38bdf8]")
+            if self._worker_aborted:
+                self.log_message(
+                    f"[bold #38bdf8]<<< {label} dihentikan oleh user.[/bold #38bdf8]",
+                    plain_text=f"<<< {label} dihentikan oleh user.",
+                )
+                self.notify(f"{label} dihentikan.", severity="warning")
+            elif return_code == 0:
+                self.log_message(
+                    f"[bold #38bdf8]<<< {label} selesai (exit code 0).[/bold #38bdf8]",
+                    plain_text=f"<<< {label} selesai (exit code 0).",
+                )
+                self.notify(f"{label} selesai.")
             else:
-                log.write(f"[bold #f8fafc]<<< {label} gagal (exit code {return_code}).[/bold #f8fafc]")
+                self.log_message(
+                    f"[bold #f8fafc]<<< {label} gagal (exit code {return_code}).[/bold #f8fafc]",
+                    plain_text=f"<<< {label} gagal (exit code {return_code}).",
+                )
+                self.notify(f"{label} gagal (exit code {return_code}).", severity="error")
         except Exception as exc:
-            log.write(f"[bold #f8fafc]Gagal menjalankan {label}: {exc}[/bold #f8fafc]")
+            self.log_message(
+                f"[bold #f8fafc]Gagal menjalankan {label}: {exc}[/bold #f8fafc]",
+                plain_text=f"Gagal menjalankan {label}: {exc}",
+            )
+            self.notify(f"Error menjalankan {label}: {exc}", severity="error")
         finally:
-            self._worker_status = "Idle"
+            self._active_proc = None
+            self._worker_aborted = False
+            self._set_worker_state(False, "Idle")
             self.refresh_summary_table()
+
+    def copy_execution_log(self) -> None:
+        if not self._log_lines:
+            self.notify("Belum ada log untuk disalin.", severity="warning")
+            return
+        text = "\n".join(self._log_lines)
+        copied_os = False
+        try:
+            if sys.platform.startswith("win"):
+                subprocess.run(["clip"], input=text.encode("utf-16le"), check=True)
+                copied_os = True
+            elif sys.platform == "darwin":
+                subprocess.run(["pbcopy"], input=text.encode("utf-8"), check=True)
+                copied_os = True
+        except Exception:
+            copied_os = False
+
+        try:
+            self.copy_to_clipboard(text)
+        except Exception:
+            if not copied_os:
+                self.notify("Gagal menyalin log ke clipboard.", severity="error")
+                return
+        self.notify(f"Log disalin ke clipboard ({len(self._log_lines)} baris).")
+
+    def export_execution_log(self) -> None:
+        if not self._log_lines:
+            self.notify("Belum ada log untuk di-export.", severity="warning")
+            return
+        LOGS_DIR.mkdir(parents=True, exist_ok=True)
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        out_path = LOGS_DIR / f"tui_log_{timestamp}.txt"
+        out_path.write_text("\n".join(self._log_lines) + "\n", encoding="utf-8")
+        self.log_message(f"[#38bdf8]Log disimpan ke: {out_path.resolve()}[/#38bdf8]")
+        self.notify(f"Log diekspor ke {out_path.name}")
+
+    def export_and_open_html_report(self) -> None:
+        report = self._read_current_report()
+        if report is None:
+            self.focus_log_tab()
+            self.log_message(
+                f"[#38bdf8]File temuan belum tersedia untuk export HTML: {RAW_FINDINGS_PATH}[/#38bdf8]"
+            )
+            self.notify("Belum ada data temuan untuk Export HTML.", severity="warning")
+            return
+        try:
+            out_path = build_html_report(
+                report,
+                output_html_path=HTML_REPORT_PATH,
+                logs_dir=LOGS_DIR,
+            )
+            self.log_message(f"[bold #38bdf8]Laporan HTML dibuat:[/bold #38bdf8] {out_path.resolve()}")
+            open_path_in_os(out_path)
+            self.notify(f"Laporan HTML dibuat & dibuka: {out_path.name}")
+        except Exception as exc:
+            self.focus_log_tab()
+            self.log_message(f"[bold #f8fafc]Gagal membuat/membuka laporan HTML: {exc}[/bold #f8fafc]")
+            self.notify(f"Gagal Export HTML: {exc}", severity="error")
 
     def open_excel_report(self) -> None:
         if not EXCEL_REPORT_PATH.exists():
             self.focus_log_tab()
             self.log_message(f"[#38bdf8]File laporan belum tersedia: {EXCEL_REPORT_PATH}[/#38bdf8]")
+            self.notify("Laporan Excel belum tersedia.", severity="warning")
             return
-
-        resolved = EXCEL_REPORT_PATH.resolve()
         try:
-            if sys.platform.startswith("win"):
-                os.startfile(str(resolved))
-            elif sys.platform == "darwin":
-                subprocess.Popen(["open", str(resolved)])
-            else:
-                subprocess.Popen(["xdg-open", str(resolved)])
-            self.log_message(f"[#38bdf8]Membuka Excel: {resolved}[/#38bdf8]")
+            open_path_in_os(EXCEL_REPORT_PATH)
+            self.log_message(f"[#38bdf8]Membuka Excel: {EXCEL_REPORT_PATH.resolve()}[/#38bdf8]")
         except Exception as exc:
             self.focus_log_tab()
             self.log_message(f"[bold #f8fafc]Gagal membuka Excel: {exc}[/bold #f8fafc]")
+            self.notify(f"Gagal membuka Excel: {exc}", severity="error")
 
     def open_scenario_data_dir(self) -> None:
         SCENARIO_DATA_DIR.mkdir(parents=True, exist_ok=True)
-        resolved = SCENARIO_DATA_DIR.resolve()
         try:
-            if sys.platform.startswith("win"):
-                os.startfile(str(resolved))
-            elif sys.platform == "darwin":
-                subprocess.Popen(["open", str(resolved)])
-            else:
-                subprocess.Popen(["xdg-open", str(resolved)])
-            self.log_message(f"[#38bdf8]Membuka folder skenario: {resolved}[/#38bdf8]")
+            open_path_in_os(SCENARIO_DATA_DIR)
+            self.log_message(f"[#38bdf8]Membuka folder skenario: {SCENARIO_DATA_DIR.resolve()}[/#38bdf8]")
         except Exception as exc:
             self.focus_log_tab()
             self.log_message(f"[bold #f8fafc]Gagal membuka folder skenario: {exc}[/bold #f8fafc]")
+            self.notify(f"Gagal membuka folder skenario: {exc}", severity="error")
 
-    def archive_and_reset_findings(self) -> None:
-        if self._worker_status != "Idle":
-            self.focus_log_tab()
-            self.log_message(
-                "[#38bdf8]Tunggu worker selesai sebelum menjalankan Archive & Reset Findings.[/#38bdf8]"
-            )
+    def request_clear_session(self) -> None:
+        if not self._ensure_idle_worker():
+            return
+        if not SESSION_PATH.exists() and not SESSION_STORAGE_PATH.exists():
+            self.notify("Session sudah dalam mode Guest.")
             return
 
+        def _on_confirm(confirmed: bool | None) -> None:
+            if not confirmed:
+                return
+            removed = clear_saved_session(SESSION_PATH, SESSION_STORAGE_PATH)
+            self.update_kpi_strip(self._read_current_report())
+            self.log_message(
+                f"[#38bdf8]Session dibersihkan ({removed} file dihapus). Mode kembali ke Guest.[/#38bdf8]"
+            )
+            self.notify("Session dihapus. Mode sekarang: Guest.")
+
+        self.push_screen(
+            ConfirmModal(
+                title="Clear Session (Switch to Guest)",
+                message="Hapus session.json & session_storage.json agar eksekusi berikutnya berjalan sebagai Guest?",
+                confirm_label="Hapus Session",
+            ),
+            callback=_on_confirm,
+        )
+
+    def request_archive_reset(self) -> None:
+        if not self._ensure_idle_worker():
+            return
+        self.push_screen(
+            ConfirmModal(
+                title="Archive & Reset Findings",
+                message="Arsipkan raw_findings.json, laporan Excel, dan semua evidence ke output/archive/ lalu kosongkan state aktif?",
+                confirm_label="Archive & Reset",
+            ),
+            callback=lambda confirmed: self._perform_archive_reset() if confirmed else None,
+        )
+
+    def _perform_archive_reset(self) -> None:
         try:
-            archive_dir, moved_findings, moved_evidence, moved_excel = archive_findings()
+            archive_dir, moved_findings, moved_evidence, moved_excel = archive_findings(
+                raw_findings_path=RAW_FINDINGS_PATH,
+                evidence_dir=EVIDENCE_DIR,
+                archive_root=ARCHIVE_DIR,
+                excel_report_path=EXCEL_REPORT_PATH,
+            )
         except Exception as exc:
             self.focus_log_tab()
             self.log_message(f"[bold #f8fafc]Gagal mengarsipkan temuan: {exc}[/bold #f8fafc]")
+            self.notify(f"Gagal mengarsipkan temuan: {exc}", severity="error")
             return
 
         self.refresh_summary_table()
         self.focus_log_tab()
         if archive_dir is None:
-            self.log_message("[#38bdf8]Tidak ada temuan, laporan Excel, atau evidence aktif untuk diarsipkan.[/#38bdf8]")
+            self.log_message(
+                "[#38bdf8]Tidak ada temuan, laporan Excel, atau evidence aktif untuk diarsipkan.[/#38bdf8]"
+            )
+            self.notify("Tidak ada data aktif untuk diarsipkan.")
             return
 
         findings_label = "raw_findings.json" if moved_findings else "tanpa raw_findings.json"
@@ -735,6 +1397,7 @@ class QATuiApp(App):
             f"[bold #38bdf8]Arsip selesai:[/bold #38bdf8] {archive_dir} "
             f"({findings_label}, {excel_label}, {moved_evidence} file evidence). State laporan aktif dikosongkan."
         )
+        self.notify(f"Arsip selesai: {archive_dir.name}")
 
 
 def main() -> None:
