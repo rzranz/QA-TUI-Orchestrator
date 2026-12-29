@@ -437,37 +437,37 @@ def build_html_report(
       max-width: 1120px;
       width: 100%;
       margin: 0 auto;
-      padding: 36px 48px;
+      padding: 24px 44px;
       display: flex;
       flex-direction: column;
-      justify-content: flex-start;
+      justify-content: center;
       opacity: 0;
       transform: translateY(16px);
       pointer-events: none;
       transition: opacity 0.28s ease, transform 0.28s ease;
-      overflow-x: hidden;
-      overflow-y: auto;
+      overflow: hidden;
     }}
     .slide.active {{ opacity: 1; transform: translateY(0); pointer-events: auto; }}
     .slide-kicker {{
-      font-size: 13px; text-transform: uppercase; letter-spacing: 1.8px;
-      color: var(--accent); font-weight: 700; margin-bottom: 10px;
+      font-size: 12.5px; text-transform: uppercase; letter-spacing: 1.8px;
+      color: var(--accent); font-weight: 700; margin-bottom: 8px;
     }}
-    .slide h1 {{ font-size: clamp(30px, 3.8vw, 46px); line-height: 1.18; font-weight: 800; margin-bottom: 16px; }}
-    .slide h2 {{ font-size: clamp(24px, 2.8vw, 34px); line-height: 1.25; font-weight: 700; margin-bottom: 14px; }}
-    .slide-lead {{ font-size: 17px; color: #cbd5e1; max-width: 820px; margin-bottom: 28px; line-height: 1.65; }}
+    .slide h1 {{ font-size: clamp(28px, 3.4vw, 42px); line-height: 1.18; font-weight: 800; margin-bottom: 14px; }}
+    .slide h2 {{ font-size: clamp(20px, 2.4vw, 30px); line-height: 1.25; font-weight: 700; margin-bottom: 8px; }}
+    .slide-lead {{ font-size: 15px; color: #cbd5e1; max-width: 820px; margin-bottom: 18px; line-height: 1.55; }}
 
-    .kpi-grid {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; margin-bottom: 24px; width: 100%; }}
-    .kpi-card {{ background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 24px; min-width: 0; overflow-wrap: anywhere; }}
-    .kpi-card .k-title {{ font-size: 13px; color: var(--muted); font-weight: 600; margin-bottom: 10px; }}
-    .kpi-card .k-num {{ font-size: 34px; font-weight: 800; line-height: 1.1; margin-bottom: 8px; }}
-    .kpi-card .k-desc {{ font-size: 13.5px; color: #cbd5e1; }}
+    .kpi-grid {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; margin-bottom: 18px; width: 100%; }}
+    .kpi-card {{ background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 20px; min-width: 0; overflow-wrap: anywhere; }}
+    .kpi-card .k-title {{ font-size: 13px; color: var(--muted); font-weight: 600; margin-bottom: 8px; }}
+    .kpi-card .k-num {{ font-size: 32px; font-weight: 800; line-height: 1.1; margin-bottom: 6px; }}
+    .kpi-card .k-desc {{ font-size: 13px; color: #cbd5e1; }}
 
-    .story-grid-2 {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; width: 100%; }}
-    .story-grid-3 {{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; width: 100%; }}
-    .story-card {{ background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 26px; min-width: 0; overflow-wrap: anywhere; word-break: break-word; }}
-    .story-card h3 {{ font-size: 18px; margin-bottom: 10px; font-weight: 700; overflow-wrap: anywhere; }}
-    .story-card p {{ font-size: 15px; color: #cbd5e1; line-height: 1.65; overflow-wrap: anywhere; }}
+    .story-grid-2 {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; width: 100%; }}
+    .story-grid-3 {{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; width: 100%; }}
+    .story-card {{ background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 18px 20px; min-width: 0; overflow-wrap: anywhere; word-break: break-word; }}
+    .story-card h3 {{ font-size: 16px; margin-bottom: 8px; font-weight: 700; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }}
+    .story-card p {{ font-size: 13.5px; color: #cbd5e1; line-height: 1.5; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }}
+    .slide .tech-chip {{ font-size: 11.5px; padding: 6px 10px; margin-top: 10px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }}
 
     .link-appendix {{
       margin-top: 22px;
@@ -673,7 +673,7 @@ def build_html_report(
 
     @media (max-width: 960px) {{
       .topbar {{ flex-wrap: wrap; padding: 12px 18px; }}
-      .slide {{ padding: 24px 20px; justify-content: flex-start; }}
+      .slide {{ padding: 24px 20px; justify-content: flex-start; overflow-y: auto; }}
       .kpi-grid, .story-grid-2, .story-grid-3, .drawer-grid {{ grid-template-columns: 1fr; }}
       .p-bar-row {{ grid-template-columns: 120px 1fr 85px 72px; }}
     }}
