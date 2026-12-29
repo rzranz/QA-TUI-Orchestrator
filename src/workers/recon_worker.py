@@ -632,6 +632,7 @@ def build_recon_bugs(pages: list[PageFinding], start_index: int = 1) -> list[Bug
                 "3. Periksa pesan kesalahan yang muncul"
             )
 
+        now_ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         bugs.append(
             BugItem(
                 id=f"BUG-{bug_idx:03d}",
@@ -645,6 +646,11 @@ def build_recon_bugs(pages: list[PageFinding], start_index: int = 1) -> list[Bug
                 evidence=entry["evidence"] or "N/A",
                 source="Recon",
                 auth_mode=entry["auth_mode"],
+                user_role="Admin" if entry["auth_mode"] == "authenticated" else "All User",
+                platform="LMS",
+                bug_status="New",
+                finding_at="Internal QA",
+                created_at=now_ts,
             )
         )
 
@@ -845,9 +851,14 @@ def merge_recon_report(
     return ReconReport(
         target_url=existing.target_url or start_url,
         last_updated=timestamp,
+        metadata=existing.metadata,
         pages=merged_pages,
         test_cases=merged_test_cases,
         bugs=merged_bugs,
+        general_formulas=existing.general_formulas,
+        formula_checks=existing.formula_checks,
+        log_activities=existing.log_activities,
+        missed_requirements=existing.missed_requirements,
         performance=existing.performance,
     )
 

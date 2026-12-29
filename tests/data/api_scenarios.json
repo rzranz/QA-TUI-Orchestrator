@@ -1,20 +1,20 @@
 [
   {
     "id": "API-001",
-    "name": "Cek Endpoint Session Tanpa Auth",
-    "module": "Auth API",
+    "name": "Check Health Endpoint (200)",
+    "module": "System API",
     "method": "GET",
-    "endpoint": "/api/session",
+    "endpoint": "/api/health",
     "headers": {
       "Accept": "application/json"
     },
     "payload": null,
-    "expected_status": 401,
-    "expected_json_key": null
+    "expected_status": 200,
+    "expected_json_key": "status"
   },
   {
     "id": "API-002",
-    "name": "Cek Ketersediaan Halaman Utama",
+    "name": "Check Main Page Availability (200)",
     "module": "Landing API",
     "method": "GET",
     "endpoint": "/",
@@ -22,5 +22,31 @@
     "payload": null,
     "expected_status": 200,
     "expected_json_key": null
+  },
+  {
+    "id": "API-003",
+    "name": "Check Authenticated Session Endpoint (200)",
+    "module": "Auth API",
+    "method": "GET",
+    "endpoint": "/api/session",
+    "headers": {
+      "Accept": "application/json"
+    },
+    "payload": null,
+    "expected_status": 200,
+    "expected_json_key": "user"
+  },
+  {
+    "id": "API-004",
+    "name": "Check Public Demo Posts API (200)",
+    "module": "Public Demo API",
+    "method": "GET",
+    "endpoint": "https://jsonplaceholder.typicode.com/posts/1",
+    "headers": {
+      "Accept": "application/json"
+    },
+    "payload": null,
+    "expected_status": 200,
+    "expected_json_key": "title"
   }
 ]

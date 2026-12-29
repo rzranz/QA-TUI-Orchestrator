@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 import re
+import urllib.error
+import urllib.request
 
 from google import genai
 from google.genai import errors, types
@@ -15,9 +17,10 @@ from src.reporting.report_builder import build_qa_report
 DEFAULT_INPUT = Path("output/raw_findings.json")
 DEFAULT_OUTPUT = Path("output/Manual_Testing_Report.xlsx")
 FALLBACK_MODELS = (
-    "gemini-3.5-flash-lite",
-    "gemini-3-flash",
-    "gemini-2.5-flash",
+    "gemini-2.5-pro",
+)
+PRO_FALLBACK_MODELS = (
+    "gemini-2.5-pro",
 )
 PROTECTED_STATUSES = frozenset({"Pass", "Fail", "Blocked"})
 RUNTIME_BUG_SOURCES = frozenset({"Recon", "Manual"})
@@ -59,7 +62,9 @@ def load_dotenv_if_present(env_path: Path | None = None) -> None:
 
 
 load_dotenv_if_present()
-DEFAULT_MODEL = os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite"
+DEFAULT_MODEL = os.getenv("GEMINI_MODEL") or "gemini-2.5-pro"
+DEFAULT_CLAUDE_BASE_URL = "https://api.anthropic.com/v1"
+DEFAULT_CLAUDE_MODEL = "claude-sonnet-4-20250514"
 
 
 def is_protected_test_case(tc: TestCaseItem) -> bool:
@@ -68,7 +73,9 @@ def is_protected_test_case(tc: TestCaseItem) -> bool:
 
 def build_model_candidates(primary_model: str) -> list[str]:
     candidates: list[str] = []
-    for candidate in (primary_model, *FALLBACK_MODELS):
+    primary = (primary_model or "").strip()
+    fallbacks = PRO_FALLBACK_MODELS if "flash" not in primary.lower() else FALLBACK_MODELS
+    for candidate in (primary, *fallbacks):
         name = candidate.strip()
         if name and name not in candidates:
             candidates.append(name)
@@ -206,8 +213,13 @@ def build_prompt(report: ReconReport) -> str:
         "4. DILARANG menambah atau menciptakan bug baru. Gunakan bug_step_refinements HANYA untuk memperjelas "
         "kalimat langkah reproduksi (refined_steps) dari bug_id yang sudah ada pada existing_bugs jika perlu; "
         "kosongkan bug_step_refinements jika langkah reproduksi yang ada sudah jelas.\n"
-        "5. Tulis nama module dalam Title Case yang rapi (bukan slug URL), serta tulis judul, langkah pengujian, "
-        "dan hasil yang diharapkan dalam bahasa Indonesia yang natural, ringkas, dan mudah dipahami stakeholder.\n\n"
+        "5. Tulis nama module dalam Title Case yang rapi (bukan slug URL), serta ikuti standar penulisan Docs Scenario QA:\n"
+        "   - Isi user_story dengan format '<KODE>-<NNN>- As a <Role>, I want to <tujuan>'.\n"
+        "   - Isi role dengan salah satu: SUPER ADMIN, ADMIN, MASTER TRAINER, TRAINER, atau TRAINEE.\n"
+        "   - Isi acceptance_criteria secara ringkas dan jelas (bernomor, mis. '1. ...').\n"
+        "   - Tulis steps menggunakan format dua blok:\n"
+        "     Pre Conditions:\n     ( ... )\n\n     Step Conditions:\n     ( Masuk Sebagai <Role> )\n     1. ...\n"
+        "   - Tulis expected dengan sub-penomoran hierarkis (1. ... :\\n     1.i ...\\n     1.ii ...) dalam bahasa Indonesia yang natural dan mudah dipahami stakeholder.\n\n"
         f"Data Recon:\n{json.dumps(payload, ensure_ascii=False, indent=2)}"
     )
 
@@ -263,9 +275,14 @@ def merge_synthesized_report(
     return ReconReport(
         target_url=report.target_url,
         last_updated=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        metadata=report.metadata,
         pages=report.pages,
         test_cases=merged_tcs,
         bugs=merged_bugs,
+        general_formulas=report.general_formulas,
+        formula_checks=report.formula_checks,
+        log_activities=report.log_activities,
+        missed_requirements=report.missed_requirements,
         performance=report.performance,
     )
 
@@ -306,17 +323,136 @@ def generate_with_fallback(
     raise RuntimeError("Tidak ada model Gemini yang tersedia untuk sintesis.")
 
 
+def resolve_ai_provider(provider: str = "auto") -> str:
+    explicit = (provider or "auto").strip().lower()
+    if explicit in ("claude", "gemini"):
+        return explicit
+    env_provider = (os.environ.get("AI_PROVIDER") or "auto").strip().lower()
+    if env_provider in ("claude", "gemini"):
+        return env_provider
+    if os.environ.get("ANTHROPIC_AUTH_TOKEN") or os.environ.get("ANTHROPIC_API_KEY"):
+        return "claude"
+    return "gemini"
+
+
+def _extract_json_block(text: str) -> str:
+    cleaned = text.strip()
+    fenced = re.search(r"```(?:json)?\s*(\{.*\})\s*```", cleaned, flags=re.DOTALL)
+    if fenced:
+        return fenced.group(1).strip()
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        return cleaned[start : end + 1]
+    return cleaned
+
+
+def generate_with_claude(
+    prompt: str,
+    model: str | None = None,
+    api_key: str | None = None,
+    base_url: str | None = None,
+) -> tuple[SynthesizedOutput, str]:
+    resolved_base = (
+        base_url or os.environ.get("ANTHROPIC_BASE_URL") or DEFAULT_CLAUDE_BASE_URL
+    ).rstrip("/")
+    resolved_key = (
+        api_key
+        or os.environ.get("ANTHROPIC_AUTH_TOKEN")
+        or os.environ.get("ANTHROPIC_API_KEY")
+    )
+    if not resolved_key:
+        raise RuntimeError(
+            "ANTHROPIC_AUTH_TOKEN atau ANTHROPIC_API_KEY tidak ditemukan di environment atau .env."
+        )
+
+    resolved_model = (
+        (model or "").strip()
+        or (os.environ.get("CLAUDE_MODEL") or "").strip()
+        or (os.environ.get("ANTHROPIC_DEFAULT_SONNET_MODEL") or "").strip()
+        or DEFAULT_CLAUDE_MODEL
+    )
+    if resolved_model.startswith("gemini-"):
+        resolved_model = DEFAULT_CLAUDE_MODEL
+
+    schema_json = json.dumps(SynthesizedOutput.model_json_schema(), ensure_ascii=False)
+    user_content = (
+        f"{prompt}\n\n"
+        "KEMBALIKAN HANYA JSON VALID tanpa teks tambahan yang mematuhi JSON Schema berikut:\n"
+        f"{schema_json}"
+    )
+
+    body = json.dumps(
+        {
+            "model": resolved_model,
+            "max_tokens": 4096,
+            "temperature": 0.2,
+            "system": "Anda adalah Senior QA Engineer. Kembalikan hanya JSON valid sesuai schema.",
+            "messages": [{"role": "user", "content": user_content}],
+        }
+    ).encode("utf-8")
+
+    endpoint = f"{resolved_base}/messages"
+    req = urllib.request.Request(
+        endpoint,
+        data=body,
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "x-api-key": resolved_key,
+            "Authorization": f"Bearer {resolved_key}",
+            "anthropic-version": "2023-06-01",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=90) as resp:
+            raw_body = resp.read().decode("utf-8")
+    except urllib.error.HTTPError as exc:
+        err_detail = exc.read().decode("utf-8", errors="replace")[:300]
+        raise RuntimeError(f"Claude API HTTP {exc.code}: {err_detail}") from exc
+
+    parsed_resp = json.loads(raw_body)
+    text_parts = [
+        block.get("text", "")
+        for block in parsed_resp.get("content", [])
+        if isinstance(block, dict) and block.get("type") == "text"
+    ]
+    raw_json = _extract_json_block("\n".join(text_parts))
+    return SynthesizedOutput.model_validate_json(raw_json), resolved_model
+
+
 def synthesize_report(
     report: ReconReport,
     model: str = DEFAULT_MODEL,
     api_key: str | None = None,
+    provider: str = "auto",
 ) -> ReconReport:
     load_dotenv_if_present()
+    active_provider = resolve_ai_provider(provider)
+    prompt = build_prompt(report)
+
+    if active_provider == "claude":
+        try:
+            synthesized, used_model = generate_with_claude(
+                prompt, model=model, api_key=api_key
+            )
+        except Exception as exc:
+            print(
+                f"[AI Synthesizer] Gagal memanggil Claude ({model}): {exc}. "
+                "Melanjutkan pembaruan Excel dari data yang sudah ada.",
+                flush=True,
+            )
+            return report
+        print(f"Sintesis berhasil menggunakan Claude model: {used_model}", flush=True)
+        return merge_synthesized_report(report, synthesized)
+
     resolved_key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
     if not resolved_key:
-        raise RuntimeError("GEMINI_API_KEY tidak ditemukan di environment atau file .env.")
+        raise RuntimeError(
+            "GEMINI_API_KEY (atau ANTHROPIC_AUTH_TOKEN/ANTHROPIC_API_KEY untuk Claude) "
+            "tidak ditemukan di environment atau file .env."
+        )
 
-    prompt = build_prompt(report)
     try:
         client = genai.Client(api_key=resolved_key)
         synthesized, used_model = generate_with_fallback(client, prompt, model)
@@ -334,14 +470,20 @@ def run_pipeline(
     input_path: Path = DEFAULT_INPUT,
     output_path: Path = DEFAULT_OUTPUT,
     model: str = DEFAULT_MODEL,
+    provider: str = "auto",
 ) -> ReconReport:
     if not input_path.exists():
         raise FileNotFoundError(f"File temuan tidak ditemukan: {input_path}")
 
     raw_report = ReconReport.model_validate_json(input_path.read_text(encoding="utf-8"))
-    print(f"Mengirim {len(raw_report.pages)} halaman & {len(raw_report.bugs)} bug ke {model}...", flush=True)
+    active_provider = resolve_ai_provider(provider)
+    print(
+        f"Mengirim {len(raw_report.pages)} halaman & {len(raw_report.bugs)} bug "
+        f"ke provider '{active_provider}' ({model})...",
+        flush=True,
+    )
 
-    final_report = synthesize_report(raw_report, model=model)
+    final_report = synthesize_report(raw_report, model=model, provider=active_provider)
     if final_report is not raw_report:
         input_path.write_text(final_report.model_dump_json(indent=2), encoding="utf-8")
     build_qa_report(final_report, output_path)
@@ -356,11 +498,12 @@ def run_pipeline(
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Synthesize AI draft QA test cases with Gemini and build Excel report."
+        description="Synthesize AI draft QA test cases (Claude or Gemini) and build Excel report."
     )
     parser.add_argument("--input", default=str(DEFAULT_INPUT), help="Path file raw_findings.json.")
     parser.add_argument("--output", default=str(DEFAULT_OUTPUT), help="Path output laporan Excel.")
-    parser.add_argument("--model", default=DEFAULT_MODEL, help="Nama model Gemini.")
+    parser.add_argument("--provider", default="auto", choices=["auto", "claude", "gemini"], help="AI provider.")
+    parser.add_argument("--model", default=DEFAULT_MODEL, help="Nama model AI (Claude/Gemini).")
     return parser.parse_args()
 
 
@@ -370,6 +513,7 @@ def main() -> None:
         input_path=Path(args.input),
         output_path=Path(args.output),
         model=args.model,
+        provider=args.provider,
     )
 
 

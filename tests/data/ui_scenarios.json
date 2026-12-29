@@ -1,24 +1,123 @@
 [
   {
     "id": "UI-001",
-    "name": "Cek Halaman Utama dan Teks Kunci",
-    "module": "Landing UI",
+    "name": "Guest - Cek Halaman Utama IC Market",
+    "module": "Beranda UI",
     "url": "/",
     "use_saved_session": false,
     "fields": [],
     "submit_selector": null,
-    "expected_text": "",
-    "expected_url_contains": null
+    "expected_text": "FLASH SALE",
+    "expected_url_contains": "market.icraftds.id"
   },
   {
     "id": "UI-002",
-    "name": "Cek Navigasi Halaman Publik FAQ",
-    "module": "Public Navigation UI",
-    "url": "/faq",
+    "name": "Guest - Cek Halaman Kategori Semua Produk",
+    "module": "Kategori UI",
+    "url": "/kategori/semua",
     "use_saved_session": false,
     "fields": [],
     "submit_selector": null,
-    "expected_text": "FAQ",
-    "expected_url_contains": "/faq"
+    "expected_text": "Semua produk digital",
+    "expected_url_contains": "/kategori/semua"
+  },
+  {
+    "id": "UI-003",
+    "name": "Guest - Cek Halaman Pencarian Produk Three.js",
+    "module": "Pencarian UI",
+    "url": "/cari?q=Three.js",
+    "use_saved_session": false,
+    "fields": [],
+    "submit_selector": null,
+    "expected_text": "Three.js",
+    "expected_url_contains": "/cari"
+  },
+  {
+    "id": "UI-004",
+    "name": "Guest - Cek Halaman Jasa Hosting",
+    "module": "Hosting UI",
+    "url": "/hosting",
+    "use_saved_session": false,
+    "fields": [],
+    "submit_selector": null,
+    "expected_text": "Jasa Hosting",
+    "expected_url_contains": "/hosting"
+  },
+  {
+    "id": "UI-005",
+    "name": "Guest - Cek Halaman Portal Game-Z",
+    "module": "Game-Z UI",
+    "url": "/game-z",
+    "use_saved_session": false,
+    "fields": [],
+    "submit_selector": null,
+    "expected_text": "Portal Game Resmi Ekosistem Game-Z",
+    "expected_url_contains": "/game-z"
+  },
+  {
+    "id": "UI-006",
+    "name": "Guest - Cek Halaman Panduan Pembeli dan Seller",
+    "module": "Panduan UI",
+    "url": "/panduan",
+    "use_saved_session": false,
+    "fields": [],
+    "submit_selector": null,
+    "expected_text": "Panduan Pembeli & Seller",
+    "expected_url_contains": "/panduan"
+  },
+  {
+    "id": "UI-007",
+    "name": "Guest - Redirect Akses Cart ke SSO Login",
+    "module": "RBAC UI",
+    "url": "/cart",
+    "use_saved_session": false,
+    "fields": [],
+    "submit_selector": null,
+    "expected_text": "Selamat Datang",
+    "expected_url_contains": "auth.icraftds.id"
+  },
+  {
+    "id": "UI-008",
+    "name": "Authenticated - Cek Beranda Menampilkan Saldo ICOINZ dan Menu Akun",
+    "module": "Beranda Auth UI",
+    "url": "/",
+    "use_saved_session": true,
+    "fields": [],
+    "submit_selector": null,
+    "expected_text": "Saldo",
+    "expected_url_contains": "market.icraftds.id"
+  },
+  {
+    "id": "UI-009",
+    "name": "Authenticated - Cek Halaman Top Up iCoin-Z",
+    "module": "Topup UI",
+    "url": "/topup",
+    "use_saved_session": true,
+    "fields": [],
+    "submit_selector": null,
+    "expected_text": "Top Up iCoin-Z",
+    "expected_url_contains": "/topup"
+  },
+  {
+    "id": "UI-010",
+    "name": "Authenticated - Cek Halaman Keranjang Belanja",
+    "module": "Cart UI",
+    "url": "/cart",
+    "use_saved_session": true,
+    "fields": [],
+    "submit_selector": null,
+    "expected_text": "Keranjang",
+    "expected_url_contains": "/cart"
+  },
+  {
+    "id": "UI-011",
+    "name": "Authenticated - Cek Halaman Buka Toko Seller Register",
+    "module": "Seller Register UI",
+    "url": "/seller/register",
+    "use_saved_session": true,
+    "fields": [],
+    "submit_selector": null,
+    "expected_text": "Jual Karya Digital Anda",
+    "expected_url_contains": "/seller/register"
   }
 ]

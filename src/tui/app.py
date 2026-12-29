@@ -26,15 +26,28 @@ from textual.widgets import (
     TabPane,
 )
 
-from src.models import BugItem, PageFinding, PerformanceResult, ReconReport, TestCaseItem
+from src.models import (
+    BugItem,
+    FormulaCheckItem,
+    LogActivityItem,
+    MissedRequirementItem,
+    PageFinding,
+    PerformanceResult,
+    ProjectMetadata,
+    ReconReport,
+    TestCaseItem,
+)
 from src.reporting.html_report_builder import HTML_REPORT_PATH, build_html_report
 from src.tui.modals import (
     AutoRegressionModal,
+    BugOrMissedReqModal,
     ConfirmModal,
     CustomScenarioModal,
     DomainMismatchModal,
     FindingDetailModal,
+    FormulaOrLogModal,
     PerfConfigModal,
+    ProjectMetaModal,
     RecordScenarioModal,
     open_path_in_os,
 )
@@ -53,8 +66,11 @@ FINDINGS_FILTER_OPTIONS: list[tuple[str, str]] = [
     ("Semua Temuan", "all"),
     ("Fail & Bugs Saja", "issues"),
     ("Pages", "page"),
-    ("Test Cases", "testcase"),
-    ("Bugs", "bug"),
+    ("Test Cases (SIT/UAT)", "testcase"),
+    ("Bugs (Reporting Bugs)", "bug"),
+    ("Missed Requirements", "missed"),
+    ("Formula Audit", "formula"),
+    ("Log Activity CRUD", "log"),
     ("Performance", "performance"),
 ]
 
@@ -181,46 +197,103 @@ def format_finding_detail(category: str, item: Any) -> tuple[str, str, Path | No
     if category == "TestCase" and isinstance(item, TestCaseItem):
         lines = [
             f"ID           : {item.id}",
-            f"Module       : {item.module}",
+            f"User Story   : {item.user_story or '-'}",
+            f"Role         : {item.role}",
+            f"Feature/Mod  : {item.module}",
             f"Type         : {item.test_type}",
             f"Source       : {item.source}",
-            f"Status       : {item.status}",
-            f"Title        : {item.title}",
+            f"Status       : {item.status} (LMS: {item.status_lms or '-'} | And: {item.status_android} | iOS: {item.status_ios})",
+            f"AC / Title   : {item.acceptance_criteria or item.title}",
             f"Pre-Condition: {item.pre_condition}",
             f"Test Data    : {item.test_data}",
-            f"Evidence     : {item.evidence}",
+            f"PIC Test     : {item.pic_test or '-'}",
+            f"Evidence     : {item.attachment_passed or item.evidence}",
+            f"Notes        : {item.notes or '-'}",
             "",
-            "Steps:",
+            "Steps (LMS):",
             item.steps,
             "",
-            "Expected:",
+            "Expected Result:",
             item.expected,
             "",
-            "Actual:",
+            "Actual Result:",
             item.actual,
         ]
-        return f"Test Case {item.id} ({item.status})", "\n".join(lines), resolve_evidence_path(item.evidence)
+        return f"Test Case {item.id} [{item.role}] ({item.status})", "\n".join(lines), resolve_evidence_path(item.attachment_passed or item.evidence)
 
     if category == "Bug" and isinstance(item, BugItem):
         lines = [
-            f"ID        : {item.id}",
-            f"Module    : {item.module}",
-            f"Severity  : {item.severity}",
-            f"Priority  : {item.priority}",
-            f"Source    : {item.source} ({item.auth_mode})",
-            f"Title     : {item.title}",
-            f"Evidence  : {item.evidence}",
+            f"ID           : {item.id}",
+            f"User Story   : {item.user_story or '-'}",
+            f"User / Role  : {item.user_role}",
+            f"Platform     : {item.platform}",
+            f"Feature/Mod  : {item.module}",
+            f"Status       : {item.bug_status} | Priority: {item.priority} | Severity: {item.severity}",
+            f"Up / ENV     : {item.up_wave} | {item.env} | Finding at: {item.finding_at}",
+            f"Assignee Dev : {item.assignee_dev or '-'}",
+            f"Created      : {item.created_by} @ {item.created_at or '-'}",
+            f"Dev Done     : {item.dev_done_date or '-'}",
+            f"Source       : {item.source} ({item.auth_mode})",
+            f"Title        : {item.title}",
+            f"Att. Failed  : {item.evidence}",
+            f"Att. Passed  : {item.attachment_passed or '-'}",
+            f"Notes        : {item.notes or '-'}",
             "",
             "Steps to Reproduce:",
             item.steps,
             "",
-            "Expected:",
+            "Expected Result:",
             item.expected,
             "",
-            "Actual:",
+            "Actual / Description:",
             item.actual,
         ]
-        return f"Bug {item.id} [{item.severity}]", "\n".join(lines), resolve_evidence_path(item.evidence)
+        return f"Bug {item.id} [{item.bug_status} / {item.priority}]", "\n".join(lines), resolve_evidence_path(item.evidence)
+
+    if category == "MissedReq" and isinstance(item, MissedRequirementItem):
+        lines = [
+            f"ID           : {item.id}",
+            f"User / Plat  : {item.user} | {item.platform}",
+            f"Feature      : {item.feature}",
+            f"Status / Prio: {item.status} | {item.priority}",
+            f"Assignee Dev : {item.assignment_dev or '-'}",
+            f"Created      : {item.created_by} @ {item.created_at or '-'}",
+            f"Taiga Ref    : {item.taiga_ref or '-'}",
+            f"Notes        : {item.notes or '-'}",
+            "",
+            "Description:",
+            item.description,
+            "",
+            "Expected Result:",
+            item.expected_result or "-",
+        ]
+        return f"Missed Req {item.id} [{item.status}]", "\n".join(lines), resolve_evidence_path(item.attachment_failed)
+
+    if category == "Formula" and isinstance(item, FormulaCheckItem):
+        lines = [
+            f"User         : {item.user}",
+            f"Page         : {item.page}",
+            f"Value / Type : {item.value} ({item.widget_type})",
+            f"Checked QA   : {'True' if item.checked_by_qa else 'False'}",
+            f"API          : {item.api or '-'}",
+            f"Formula BE   : {item.formula_from_be or '-'}",
+            f"Notes        : {item.notes or '-'}",
+            "",
+            "Description:",
+            item.description,
+        ]
+        return f"Formula — {item.value}", "\n".join(lines), None
+
+    if category == "LogActivity" and isinstance(item, LogActivityItem):
+        lines = [
+            f"User         : {item.user}",
+            f"Menu         : {item.menu}",
+            f"Sub Menu     : {item.sub_menu or '-'}",
+            "",
+            f"Expected Action  : R={item.exp_read} | C={item.exp_create} | D={item.exp_delete} | U={item.exp_update}",
+            f"BE & FE TESTED   : R={item.tested_read} | C={item.tested_create} | D={item.tested_delete} | U={item.tested_update}",
+        ]
+        return f"Log Activity — {item.user} / {item.menu}", "\n".join(lines), None
 
     if category == "Performance" and isinstance(item, PerformanceResult):
         lines = [
@@ -533,6 +606,9 @@ class QATuiApp(App):
             "module": "General",
             "title": "Manual Flow",
             "status": "Pass",
+            "role": "ADMIN",
+            "platform": "LMS",
+            "finding_at": "Internal QA",
         }
         self._last_perf_config: dict[str, str] = {
             "vus": "10",
@@ -567,12 +643,15 @@ class QATuiApp(App):
                 yield Input(value="2", placeholder="2", id="max-depth")
 
                 yield Label("1. Setup & Explore", classes="section-title")
+                yield Button("Setup Project & Doc Acuan", id="btn-project-meta")
                 yield Button("Auth (Login Manual)", id="btn-auth")
                 yield Button("Recon (Read-Only Crawl)", id="btn-recon")
                 yield Button("Clear Session (Switch Guest)", id="btn-clear-session")
 
                 yield Label("2. Testing & Verification", classes="section-title")
                 yield Button("Record (Manual Flow)", id="btn-record")
+                yield Button("Tambah Bug / Missed Req", id="btn-add-bug-mr")
+                yield Button("Tambah Formula / Log CRUD", id="btn-add-formula-log")
                 yield Button("Custom API (Ad-hoc / JSON)", id="btn-custom-api")
                 yield Button("Custom UI (Ad-hoc / JSON)", id="btn-custom-ui")
                 yield Button("Auto Regression (pytest)", id="btn-auto-regression")
@@ -718,6 +797,12 @@ class QATuiApp(App):
             return False
         if filter_val == "bug" and category != "Bug":
             return False
+        if filter_val == "missed" and category != "MissedReq":
+            return False
+        if filter_val == "formula" and category != "Formula":
+            return False
+        if filter_val == "log" and category != "LogActivity":
+            return False
         if filter_val == "performance" and category != "Performance":
             return False
 
@@ -802,6 +887,36 @@ class QATuiApp(App):
                 key = f"bug-{idx}"
                 table.add_row(*row, key=key)
                 self._row_items[key] = ("Bug", bug)
+                added += 1
+
+        for idx, mr in enumerate(report.missed_requirements):
+            row = ("MissedReq", f"{mr.id} - {mr.feature}", mr.description, f"{mr.user} / {mr.platform}", mr.status)
+            if self._matches_filter_and_search("MissedReq", row, mr.status != "Done"):
+                key = f"mr-{idx}"
+                table.add_row(*row, key=key)
+                self._row_items[key] = ("MissedReq", mr)
+                added += 1
+
+        for idx, fc in enumerate(report.formula_checks):
+            row = ("Formula", f"{fc.page} - {fc.value}", fc.description, f"{fc.user} / {fc.widget_type}", "Checked" if fc.checked_by_qa else "Pending")
+            if self._matches_filter_and_search("Formula", row, not fc.checked_by_qa):
+                key = f"formula-{idx}"
+                table.add_row(*row, key=key)
+                self._row_items[key] = ("Formula", fc)
+                added += 1
+
+        for idx, la in enumerate(report.log_activities):
+            has_gap = (
+                (la.exp_read and not la.tested_read)
+                or (la.exp_create and not la.tested_create)
+                or (la.exp_delete and not la.tested_delete)
+                or (la.exp_update and not la.tested_update)
+            )
+            row = ("LogActivity", f"{la.user} - {la.menu}", la.sub_menu or "-", "CRUD BE/FE", "Gap" if has_gap else "OK")
+            if self._matches_filter_and_search("LogActivity", row, has_gap):
+                key = f"log-{idx}"
+                table.add_row(*row, key=key)
+                self._row_items[key] = ("LogActivity", la)
                 added += 1
 
         if report.performance is not None:
@@ -929,6 +1044,27 @@ class QATuiApp(App):
         if button_id == "btn-open-scenario-data":
             self.open_scenario_data_dir()
             return
+        if button_id == "btn-project-meta":
+            report = self._read_current_report()
+            self.push_screen(
+                ProjectMetaModal(report.metadata if report else ProjectMetadata()),
+                callback=self._on_project_meta_saved,
+            )
+            return
+        if button_id == "btn-add-bug-mr":
+            report = self._read_current_report()
+            meta = report.metadata if report else ProjectMetadata()
+            self.push_screen(
+                BugOrMissedReqModal(default_env=meta.env, default_wave=meta.release_wave, default_pic=meta.qa_pic),
+                callback=self._on_bug_or_mr_saved,
+            )
+            return
+        if button_id == "btn-add-formula-log":
+            self.push_screen(
+                FormulaOrLogModal(),
+                callback=self._on_formula_or_log_saved,
+            )
+            return
         if button_id == "btn-clear-session":
             self.request_clear_session()
             return
@@ -980,6 +1116,9 @@ class QATuiApp(App):
                         default_module=self._last_record_config["module"],
                         default_title=self._last_record_config["title"],
                         default_status=self._last_record_config["status"],
+                        default_role=self._last_record_config.get("role", "ADMIN"),
+                        default_platform=self._last_record_config.get("platform", "LMS"),
+                        default_finding_at=self._last_record_config.get("finding_at", "Internal QA"),
                     ),
                     callback=lambda payload: self._on_record_submitted(target_url, payload),
                 ),
@@ -1059,29 +1198,177 @@ class QATuiApp(App):
             [sys.executable, "-m", "src.workers.auto_runner", "--mode", mode],
         )
 
+    def _load_or_create_report(self) -> ReconReport:
+        existing = self._read_current_report()
+        if existing is not None:
+            return existing
+        return ReconReport(target_url=self.get_target_url() or "https://example.com")
+
+    def _save_report(self, report: ReconReport) -> None:
+        RAW_FINDINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
+        report.last_updated = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        RAW_FINDINGS_PATH.write_text(report.model_dump_json(indent=2), encoding="utf-8")
+        self.refresh_summary_table()
+
+    def _on_project_meta_saved(self, payload: dict | None) -> None:
+        if payload is None:
+            return
+        report = self._load_or_create_report()
+        report.metadata = report.metadata.model_copy(update=payload)
+        if not report.target_url and payload.get("link_staging"):
+            report.target_url = str(payload["link_staging"])
+        self._save_report(report)
+        self.log_message("[bold #38bdf8]Metadata Project & Doc Acuan diperbarui.[/bold #38bdf8]")
+        self.notify("Metadata Project & Doc Acuan disimpan.")
+
+    def _on_bug_or_mr_saved(self, payload: dict | None) -> None:
+        if payload is None:
+            return
+        report = self._load_or_create_report()
+        now_ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        if payload["kind"] == "missed":
+            next_num = len(report.missed_requirements) + 1
+            mr = MissedRequirementItem(
+                id=f"MR-{next_num:03d}",
+                user=payload["user"],
+                platform=payload["platform"],
+                feature=payload["feature"],
+                description=payload["description"],
+                expected_result=payload["expected"],
+                attachment_passed=payload["att_pass"],
+                attachment_failed=payload["att_fail"],
+                assignment_dev=payload["assignee_dev"],
+                status=payload["status"],
+                priority=payload["priority"],
+                notes=payload["notes"],
+                created_by=payload["created_by"],
+                created_at=now_ts,
+                taiga_ref=payload["taiga_ref"],
+            )
+            report.missed_requirements.append(mr)
+            self._save_report(report)
+            self.log_message(f"[bold #38bdf8]Missed Requirement {mr.id} ({mr.feature}) ditambahkan.[/bold #38bdf8]")
+            self.notify(f"Missed Requirement {mr.id} disimpan.")
+        else:
+            next_num = len(report.bugs) + 1
+            prio = payload["priority"] if payload["priority"] in ("High", "Medium", "Low") else "Medium"
+            bug = BugItem(
+                id=f"BUG-{next_num:03d}",
+                module=payload["feature"],
+                title=payload["description"][:120],
+                severity=prio,
+                priority=prio,
+                steps=payload["notes"] or "Lihat deskripsi defect.",
+                expected=payload["expected"] or "-",
+                actual=payload["description"],
+                evidence=payload["att_fail"],
+                attachment_passed=payload["att_pass"],
+                source="Manual",
+                auth_mode="authenticated" if SESSION_PATH.exists() else "guest",
+                user_role=payload["user"],
+                platform=payload["platform"],
+                user_story=payload["user_story"],
+                assignee_dev=payload["assignee_dev"],
+                bug_status=payload["status"],
+                up_wave=payload["up_wave"],
+                env=payload["env"],
+                notes=payload["notes"],
+                finding_at=payload["finding_at"],
+                created_by=payload["created_by"],
+                created_at=now_ts,
+            )
+            report.bugs.append(bug)
+            self._save_report(report)
+            self.log_message(f"[bold #38bdf8]Bug {bug.id} ({bug.module}) ditambahkan ke Reporting Bugs.[/bold #38bdf8]")
+            self.notify(f"Bug {bug.id} disimpan.")
+
+    def _on_formula_or_log_saved(self, payload: dict | None) -> None:
+        if payload is None:
+            return
+        report = self._load_or_create_report()
+        if payload["kind"] == "log":
+            la = LogActivityItem(
+                user=payload["user"],
+                menu=payload["page_menu"],
+                sub_menu=payload["val_sub"],
+                exp_read=bool(payload["exp_read"]),
+                exp_create=bool(payload["exp_create"]),
+                exp_delete=bool(payload["exp_delete"]),
+                exp_update=bool(payload["exp_update"]),
+                tested_read=bool(payload["tested_read"]),
+                tested_create=bool(payload["tested_create"]),
+                tested_delete=bool(payload["tested_delete"]),
+                tested_update=bool(payload["tested_update"]),
+            )
+            report.log_activities.append(la)
+            self._save_report(report)
+            self.log_message(f"[bold #38bdf8]Log Activity ({la.user} - {la.menu}) ditambahkan.[/bold #38bdf8]")
+            self.notify("Baris Log Activity disimpan.")
+        else:
+            fc = FormulaCheckItem(
+                user=payload["user"],
+                page=payload["page_menu"],
+                value=payload["val_sub"] or payload["page_menu"],
+                widget_type=payload["widget_type"],
+                description=payload["description"],
+                checked_by_qa=bool(payload["checked_by_qa"]),
+                api=payload["api"],
+            )
+            report.formula_checks.append(fc)
+            self._save_report(report)
+            self.log_message(f"[bold #38bdf8]Audit Formula ({fc.page} - {fc.value}) ditambahkan.[/bold #38bdf8]")
+            self.notify("Baris Audit Formula disimpan.")
+
     def _on_record_submitted(self, target_url: str, payload: dict | None) -> None:
         if payload is None or not self._ensure_idle_worker():
             return
         module = str(payload.get("module") or "General").strip() or "General"
         title = str(payload.get("title") or "Manual Flow").strip() or "Manual Flow"
         status = str(payload.get("status") or "Pass")
-        self._last_record_config = {"module": module, "title": title, "status": status}
-        self.run_worker_command(
-            "Record",
-            [
-                sys.executable,
-                "-m",
-                "src.workers.record_worker",
-                "--record",
-                target_url,
-                "--module",
-                module,
-                "--title",
-                title,
-                "--status",
-                status,
-            ],
-        )
+        role = str(payload.get("role") or "ADMIN")
+        platform = str(payload.get("platform") or "LMS")
+        finding_at = str(payload.get("finding_at") or "Internal QA")
+        self._last_record_config = {
+            "module": module,
+            "title": title,
+            "status": status,
+            "role": role,
+            "platform": platform,
+            "finding_at": finding_at,
+        }
+        cmd = [
+            sys.executable,
+            "-m",
+            "src.workers.record_worker",
+            "--record",
+            target_url,
+            "--module",
+            module,
+            "--title",
+            title,
+            "--status",
+            status,
+            "--role",
+            role,
+            "--platform",
+            platform,
+            "--priority",
+            str(payload.get("priority") or "High"),
+            "--finding-at",
+            finding_at,
+        ]
+        for flag, key in (
+            ("--user-story", "user_story"),
+            ("--pre-condition", "pre_condition"),
+            ("--expected", "expected"),
+            ("--actual", "actual"),
+            ("--assignee-dev", "assignee_dev"),
+            ("--notes", "notes"),
+        ):
+            val = str(payload.get(key) or "").strip()
+            if val:
+                cmd.extend([flag, val])
+        self.run_worker_command("Record", cmd)
 
     def _on_perf_submitted(self, payload: dict | None) -> None:
         if payload is None or not self._ensure_idle_worker():

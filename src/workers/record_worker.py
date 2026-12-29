@@ -316,9 +316,23 @@ def build_recorded_bugs(
     network_errors: list[str],
     status: TestStatus = "Pass",
     actual: str = "",
+    expected: str = "",
+    user_role: str = "All User",
+    platform: str = "LMS",
+    user_story: str = "",
+    priority: str = "High",
+    assignee_dev: str = "",
+    up_wave: str = "Up 1 W 1",
+    env: str = "Staging",
+    finding_at: str = "Internal QA",
+    created_by: str = "QA Team",
+    notes: str = "",
 ) -> list[BugItem]:
     bugs: list[BugItem] = []
     bug_idx = next_bug_number(existing_bugs)
+    now_ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    clean_prio = priority if priority in ("Low", "Medium", "High") else "High"
+    clean_expected = (expected or "").strip() or "Alur aksi berjalan sesuai ekspektasi tanpa error."
 
     if status == "Fail":
         fail_actual = (
@@ -331,14 +345,25 @@ def build_recorded_bugs(
                 id=f"BUG-{bug_idx:03d}",
                 module=module,
                 title=title,
-                severity="High",
-                priority="P1 - High",
+                severity=clean_prio,
+                priority=clean_prio,
                 steps=steps,
-                expected="Alur aksi berjalan sesuai ekspektasi tanpa error.",
+                expected=clean_expected,
                 actual=fail_actual,
                 evidence=evidence,
                 source="Manual",
                 auth_mode=auth_mode,
+                user_role=user_role,
+                platform=platform,
+                user_story=user_story,
+                assignee_dev=assignee_dev,
+                bug_status="New",
+                up_wave=up_wave,
+                env=env,
+                notes=notes,
+                finding_at=finding_at,
+                created_by=created_by,
+                created_at=now_ts,
             )
         )
         bug_idx += 1
@@ -352,13 +377,24 @@ def build_recorded_bugs(
                 module=module,
                 title=f"Server error saat record ({tc_id}): {err}",
                 severity="High",
-                priority="P1 - High",
+                priority="High",
                 steps=steps,
                 expected="Seluruh request jaringan selama alur aksi mengembalikan status HTTP < 500.",
                 actual=f"Request gagal selama rekaman {tc_id} ({title}): {err}",
                 evidence=evidence,
                 source="Manual",
                 auth_mode=auth_mode,
+                user_role=user_role,
+                platform="BE",
+                user_story=user_story,
+                assignee_dev=assignee_dev,
+                bug_status="New",
+                up_wave=up_wave,
+                env=env,
+                notes=notes,
+                finding_at=finding_at,
+                created_by=created_by,
+                created_at=now_ts,
             )
         )
         bug_idx += 1
@@ -374,13 +410,24 @@ def build_recorded_bugs(
                 module=module,
                 title=f"Console error ({tc_id}): {short_msg}",
                 severity="Medium",
-                priority="P2 - Medium",
+                priority="Medium",
                 steps=steps,
                 expected="Tidak ada runtime atau console error selama alur aksi.",
                 actual=err,
                 evidence=evidence,
                 source="Manual",
                 auth_mode=auth_mode,
+                user_role=user_role,
+                platform=platform,
+                user_story=user_story,
+                assignee_dev=assignee_dev,
+                bug_status="New",
+                up_wave=up_wave,
+                env=env,
+                notes=notes,
+                finding_at=finding_at,
+                created_by=created_by,
+                created_at=now_ts,
             )
         )
         bug_idx += 1
@@ -394,6 +441,18 @@ async def run_record(
     title: str,
     status: TestStatus = "Pass",
     actual: str = "",
+    role: str = "ADMIN",
+    user_story: str = "",
+    pre_condition: str = "",
+    expected: str = "",
+    platform: str = "LMS",
+    priority: str = "High",
+    assignee_dev: str = "",
+    up_wave: str = "",
+    env: str = "",
+    finding_at: str = "Internal QA",
+    created_by: str = "",
+    notes: str = "",
     session_path: Path = SESSION_PATH,
     session_storage_path: Path = SESSION_STORAGE_PATH,
     output_path: Path = RAW_FINDINGS_PATH,
@@ -587,28 +646,64 @@ async def run_record(
         except Exception:
             pass
 
-    steps_text = "\n".join(
+    raw_steps = "\n".join(
         f"{idx}. {entry['text']}" for idx, entry in enumerate(recorded_entries, start=1)
+    )
+    clean_role = (role or "ADMIN").strip().upper()
+    role_title = clean_role.title()
+    clean_pre = (
+        pre_condition.strip()
+        if pre_condition.strip()
+        else f"Sebagai {role_title}, browser membuka {url}" + (" dengan sesi tersimpan" if auth_mode == "authenticated" else "")
+    )
+    steps_text = (
+        f"Pre Conditions:\n( {clean_pre} )\n\n"
+        f"Step Conditions:\n( Masuk Sebagai {role_title} )\n{raw_steps}"
+    )
+    clean_expected = (
+        expected.strip()
+        if expected.strip()
+        else f"1. {role_title} dapat menyelesaikan alur {title} sesuai ekspektasi :\n     1.i Tampilan disesuaikan dengan design figma\n     1.ii Tidak terjadi error jaringan maupun konsol"
     )
     actual_text = (
         actual.strip()
         if actual.strip()
-        else f"Terekam {len(recorded_entries)} langkah pengujian manual."
+        else ("As Expected" if status == "Pass" else f"Terekam {len(recorded_entries)} langkah pengujian manual.")
     )
+    eff_pic = (created_by or report.metadata.qa_pic or "QA Team").strip()
+    eff_env = (env or report.metadata.env or "Staging").strip()
+    eff_wave = (up_wave or report.metadata.release_wave or "Up 1 W 1").strip()
+    clean_story = (user_story or "").strip() or f"{tc_id}- As a {role_title}, I want to {title}"
+    bug_role_map = {
+        "SUPER ADMIN": "Admin",
+        "ADMIN": "Admin",
+        "MASTER TRAINER": "MT",
+        "TRAINER": "Trainer",
+        "TRAINEE": "Trainee",
+    }
+    bug_user_role = bug_role_map.get(clean_role, "All User")
 
     tc = TestCaseItem(
         id=tc_id,
         module=module,
         test_type="Positive",
         title=title,
-        pre_condition=f"Browser membuka {url}" + (" dengan sesi tersimpan." if auth_mode == "authenticated" else "."),
+        pre_condition=clean_pre,
         steps=steps_text,
         test_data="; ".join(f"{k}: {v}" for k, v in recorded_data.items()) if recorded_data else "N/A",
-        expected="Alur aksi berjalan sesuai ekspektasi tanpa error.",
+        expected=clean_expected,
         actual=actual_text,
         evidence=evidence_rel,
         status=status,
         source="Manual",
+        user_story=clean_story,
+        role=clean_role,
+        acceptance_criteria=title,
+        steps_mobile=steps_text,
+        status_lms="Passed" if status == "Pass" else ("Failed" if status == "Fail" else "Pending"),
+        notes=notes.strip(),
+        pic_test=eff_pic,
+        attachment_passed=evidence_rel if status == "Pass" else "",
     )
 
     reconciled_tcs = 0
@@ -636,6 +731,17 @@ async def run_record(
         network_errors=network_errors,
         status=status,
         actual=actual,
+        expected=clean_expected,
+        user_role=bug_user_role,
+        platform=platform,
+        user_story=clean_story,
+        priority=priority,
+        assignee_dev=assignee_dev,
+        up_wave=eff_wave,
+        env=eff_env,
+        finding_at=finding_at,
+        created_by=eff_pic,
+        notes=notes.strip(),
     )
 
     report.bugs.extend(captured_bugs)
@@ -666,6 +772,18 @@ def parse_args() -> argparse.Namespace:
         help="Status hasil eksekusi test case (default: Pass).",
     )
     parser.add_argument("--actual", default="", help="Catatan hasil aktual test case.")
+    parser.add_argument("--role", default="ADMIN", help="Role SIT/UAT (SUPER ADMIN, ADMIN, MASTER TRAINER, TRAINER, TRAINEE).")
+    parser.add_argument("--user-story", default="", help="User Story ID & deskripsi (mis. CN-001- As a Trainer, I want to ...).")
+    parser.add_argument("--pre-condition", default="", help="Pre Conditions sebelum menjalankan langkah pengujian.")
+    parser.add_argument("--expected", default="", help="Expected Result pengujian.")
+    parser.add_argument("--platform", default="LMS", help="Platform pengujian (LMS, Mobile Android, Mobile iOS, BE, All Platform).")
+    parser.add_argument("--priority", default="High", help="Prioritas jika Fail (Low, Medium, High).")
+    parser.add_argument("--assignee-dev", default="", help="Assignee developer (mis. FE Syahidul Akbar).")
+    parser.add_argument("--up-wave", default="", help="Wave rilis (Up 1 W 1, Up 1 W 2, Up 2).")
+    parser.add_argument("--env", default="", help="Environment (Local, Dev, Staging, Prod).")
+    parser.add_argument("--finding-at", default="Internal QA", help="Fase temuan (Regresi, Showcase w 1, Internal QA, UAT, dll).")
+    parser.add_argument("--created-by", default="", help="Nama QA pelapor / PIC Test.")
+    parser.add_argument("--notes", default="", help="Catatan tambahan pengujian.")
     parser.add_argument("--session", default=str(SESSION_PATH), help="Path file session.json.")
     parser.add_argument(
         "--session-storage",
@@ -685,6 +803,18 @@ def main() -> None:
             title=args.title,
             status=args.status,
             actual=args.actual,
+            role=args.role,
+            user_story=args.user_story,
+            pre_condition=args.pre_condition,
+            expected=args.expected,
+            platform=args.platform,
+            priority=args.priority,
+            assignee_dev=args.assignee_dev,
+            up_wave=args.up_wave,
+            env=args.env,
+            finding_at=args.finding_at,
+            created_by=args.created_by,
+            notes=args.notes,
             session_path=Path(args.session),
             session_storage_path=Path(args.session_storage),
             output_path=Path(args.output),

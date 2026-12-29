@@ -9,7 +9,20 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Checkbox, Input, Label, Select, Static
 
-from src.models import ReconReport
+from src.models import (
+    BUG_ENVS,
+    BUG_FINDING_AT,
+    BUG_PLATFORMS,
+    BUG_PRIORITIES,
+    BUG_STATUSES,
+    BUG_UP_WAVES,
+    BUG_USER_ROLES,
+    FORMULA_ROLES,
+    FORMULA_TYPES,
+    ProjectMetadata,
+    ReconReport,
+    SIT_ROLES,
+)
 
 RAW_FINDINGS_PATH = Path("output/raw_findings.json")
 
@@ -289,28 +302,75 @@ class RecordScenarioModal(ModalScreen[dict | None]):
         default_module: str = "General",
         default_title: str = "Manual Flow",
         default_status: str = "Pass",
+        default_role: str = "ADMIN",
+        default_platform: str = "LMS",
+        default_finding_at: str = "Internal QA",
     ) -> None:
         super().__init__()
         self._default_module = default_module
         self._default_title = default_title
         self._default_status = default_status if default_status in ("Pass", "Fail", "Blocked") else "Pass"
+        self._default_role = default_role if default_role in SIT_ROLES else "ADMIN"
+        self._default_platform = default_platform if default_platform in BUG_PLATFORMS else "LMS"
+        self._default_finding_at = default_finding_at if default_finding_at in BUG_FINDING_AT else "Internal QA"
 
     def compose(self) -> ComposeResult:
         with Vertical(id="modal-dialog"):
-            yield Label("Record Manual Flow", id="modal-title")
-            yield Label("Module", classes="field-label")
-            yield Input(value=self._default_module, placeholder="General", id="modal-record-module")
-            yield Label("Test Title", classes="field-label")
-            yield Input(value=self._default_title, placeholder="Manual Flow", id="modal-record-title")
-            yield Label("Status", classes="field-label")
-            yield Select(
-                RECORD_STATUS_OPTIONS,
-                value=self._default_status,
-                allow_blank=False,
-                id="modal-record-status",
-            )
+            yield Label("Record Manual Flow (Standar SIT/UAT & Bugs)", id="modal-title")
+            with VerticalScroll(id="modal-body"):
+                yield Label("Role (SIT / UAT)", classes="field-label")
+                yield Select(
+                    [(r, r) for r in SIT_ROLES],
+                    value=self._default_role,
+                    allow_blank=False,
+                    id="modal-record-role",
+                )
+                yield Label("User Story (mis. CN-001- As a Trainer, I want to ...)", classes="field-label")
+                yield Input(placeholder="Opsional — otomatis dibuat jika kosong", id="modal-record-story")
+                yield Label("Feature / Module", classes="field-label")
+                yield Input(value=self._default_module, placeholder="Nudging", id="modal-record-module")
+                yield Label("Acceptance Criteria / Test Title", classes="field-label")
+                yield Input(value=self._default_title, placeholder="1. See and hide count home nudging", id="modal-record-title")
+                yield Label("Pre Conditions (Kondisi awal sebelum step)", classes="field-label")
+                yield Input(placeholder="Sebagai Trainer, saya sudah membuat program...", id="modal-record-pre")
+                yield Label("Expected Result (Hasil yang diharapkan)", classes="field-label")
+                yield Input(placeholder="1. User dapat melihat ... (kosongkan = auto template)", id="modal-record-expected")
+                yield Label("Actual Result / Catatan Penjelasan", classes="field-label")
+                yield Input(placeholder="As Expected atau jelaskan defect aktual...", id="modal-record-actual")
+                yield Label("Status Eksekusi", classes="field-label")
+                yield Select(
+                    RECORD_STATUS_OPTIONS,
+                    value=self._default_status,
+                    allow_blank=False,
+                    id="modal-record-status",
+                )
+                yield Label("Platform", classes="field-label")
+                yield Select(
+                    [(p, p) for p in BUG_PLATFORMS],
+                    value=self._default_platform,
+                    allow_blank=False,
+                    id="modal-record-platform",
+                )
+                yield Label("Priority (jika Fail / Bug)", classes="field-label")
+                yield Select(
+                    [(p, p) for p in BUG_PRIORITIES],
+                    value="High",
+                    allow_blank=False,
+                    id="modal-record-priority",
+                )
+                yield Label("Finding At (Fase Temuan)", classes="field-label")
+                yield Select(
+                    [(f, f) for f in BUG_FINDING_AT],
+                    value=self._default_finding_at,
+                    allow_blank=False,
+                    id="modal-record-finding-at",
+                )
+                yield Label("Assignee Dev (mis. FE Syahidul Akbar)", classes="field-label")
+                yield Input(placeholder="Opsional: FE / BE / Mobile <Nama>", id="modal-record-assignee")
+                yield Label("Notes Tambahan", classes="field-label")
+                yield Input(placeholder="Catatan diskusi QA-Dev (opsional)", id="modal-record-notes")
             with Horizontal(id="modal-actions"):
-                yield Button("Run", id="btn-record-run", classes="btn-accent")
+                yield Button("Run Record", id="btn-record-run", classes="btn-accent")
                 yield Button("Cancel", id="btn-record-cancel")
 
     def on_mount(self) -> None:
@@ -320,11 +380,37 @@ class RecordScenarioModal(ModalScreen[dict | None]):
         self.dismiss(None)
 
     def _submit(self) -> None:
+        role = str(self.query_one("#modal-record-role", Select).value or "ADMIN")
+        user_story = self.query_one("#modal-record-story", Input).value.strip()
         module = self.query_one("#modal-record-module", Input).value.strip() or "General"
         title = self.query_one("#modal-record-title", Input).value.strip() or "Manual Flow"
+        pre_condition = self.query_one("#modal-record-pre", Input).value.strip()
+        expected = self.query_one("#modal-record-expected", Input).value.strip()
+        actual = self.query_one("#modal-record-actual", Input).value.strip()
         status_val = self.query_one("#modal-record-status", Select).value
         status = str(status_val) if status_val in ("Pass", "Fail", "Blocked") else "Pass"
-        self.dismiss({"module": module, "title": title, "status": status})
+        platform = str(self.query_one("#modal-record-platform", Select).value or "LMS")
+        priority = str(self.query_one("#modal-record-priority", Select).value or "High")
+        finding_at = str(self.query_one("#modal-record-finding-at", Select).value or "Internal QA")
+        assignee_dev = self.query_one("#modal-record-assignee", Input).value.strip()
+        notes = self.query_one("#modal-record-notes", Input).value.strip()
+        self.dismiss(
+            {
+                "role": role,
+                "user_story": user_story,
+                "module": module,
+                "title": title,
+                "pre_condition": pre_condition,
+                "expected": expected,
+                "actual": actual,
+                "status": status,
+                "platform": platform,
+                "priority": priority,
+                "finding_at": finding_at,
+                "assignee_dev": assignee_dev,
+                "notes": notes,
+            }
+        )
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         event.stop()
@@ -333,6 +419,291 @@ class RecordScenarioModal(ModalScreen[dict | None]):
     def on_button_pressed(self, event: Button.Pressed) -> None:
         event.stop()
         if event.button.id == "btn-record-run":
+            self._submit()
+        else:
+            self.dismiss(None)
+
+
+class ProjectMetaModal(ModalScreen[dict | None]):
+    DEFAULT_CSS = (
+        """
+        ProjectMetaModal {
+            align: center middle;
+            background: rgba(9, 13, 22, 0.78);
+        }
+        """
+        + SHARED_MODAL_CSS
+    )
+    BINDINGS = [("escape", "cancel", "Batal")]
+
+    def __init__(self, metadata: ProjectMetadata | None = None) -> None:
+        super().__init__()
+        self._meta = metadata or ProjectMetadata()
+
+    def compose(self) -> ComposeResult:
+        m = self._meta
+        with Vertical(id="modal-dialog"):
+            yield Label("Setup Project & Doc Acuan (Header SIT/UAT)", id="modal-title")
+            with VerticalScroll(id="modal-body"):
+                yield Label("Nomor UAT", classes="field-label")
+                yield Input(value=m.uat_number, id="meta-uat-num")
+                yield Label("Nama Client & Platform", classes="field-label")
+                yield Input(value=m.client_name, id="meta-client")
+                yield Label("Nama Project", classes="field-label")
+                yield Input(value=m.project_name, placeholder="Platform Optimization", id="meta-project")
+                yield Label("QA PIC / Created By (mis. Alex - QA)", classes="field-label")
+                yield Input(value=m.qa_pic, id="meta-pic")
+                yield Label("Default Environment", classes="field-label")
+                yield Select([(e, e) for e in BUG_ENVS], value=m.env if m.env in BUG_ENVS else "Staging", allow_blank=False, id="meta-env")
+                yield Label("Default Release Wave (Up)", classes="field-label")
+                yield Select([(w, w) for w in BUG_UP_WAVES], value=m.release_wave if m.release_wave in BUG_UP_WAVES else "Up 1 W 1", allow_blank=False, id="meta-wave")
+                yield Label("Link Product Backlog (PB)", classes="field-label")
+                yield Input(value=m.pb_link, placeholder="https://...", id="meta-pb")
+                yield Label("Link Figma", classes="field-label")
+                yield Input(value=m.figma_link, placeholder="https://figma.com/...", id="meta-figma")
+                yield Label("Link Staging", classes="field-label")
+                yield Input(value=m.link_staging, placeholder="https://staging...", id="meta-staging")
+                yield Label("Link Dev", classes="field-label")
+                yield Input(value=m.link_dev, placeholder="https://dev...", id="meta-dev")
+                yield Label("Link Prod", classes="field-label")
+                yield Input(value=m.link_prod, placeholder="https://...", id="meta-prod")
+                yield Label("Tech Docs — Back-End", classes="field-label")
+                yield Input(value=m.doc_backend, placeholder="URL Swagger / Postman", id="meta-be")
+                yield Label("Tech Docs — Front-End", classes="field-label")
+                yield Input(value=m.doc_frontend, placeholder="URL Docs FE", id="meta-fe")
+                yield Label("Tech Docs — Mobile", classes="field-label")
+                yield Input(value=m.doc_mobile, placeholder="URL Docs Mobile", id="meta-mob")
+            with Horizontal(id="modal-actions"):
+                yield Button("Simpan Metadata", id="btn-meta-save", classes="btn-accent")
+                yield Button("Batal", id="btn-meta-cancel")
+
+    def on_mount(self) -> None:
+        self.query_one("#meta-client", Input).focus()
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+    def _submit(self) -> None:
+        self.dismiss(
+            {
+                "uat_number": self.query_one("#meta-uat-num", Input).value.strip() or "(Nomor UAT)",
+                "client_name": self.query_one("#meta-client", Input).value.strip() or "(ISI NAME CLIENT- Platform)",
+                "project_name": self.query_one("#meta-project", Input).value.strip(),
+                "qa_pic": self.query_one("#meta-pic", Input).value.strip() or "QA Team",
+                "env": str(self.query_one("#meta-env", Select).value or "Staging"),
+                "release_wave": str(self.query_one("#meta-wave", Select).value or "Up 1 W 1"),
+                "pb_link": self.query_one("#meta-pb", Input).value.strip(),
+                "figma_link": self.query_one("#meta-figma", Input).value.strip(),
+                "link_staging": self.query_one("#meta-staging", Input).value.strip(),
+                "link_dev": self.query_one("#meta-dev", Input).value.strip(),
+                "link_prod": self.query_one("#meta-prod", Input).value.strip(),
+                "doc_backend": self.query_one("#meta-be", Input).value.strip(),
+                "doc_frontend": self.query_one("#meta-fe", Input).value.strip(),
+                "doc_mobile": self.query_one("#meta-mob", Input).value.strip(),
+            }
+        )
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        if event.button.id == "btn-meta-save":
+            self._submit()
+        else:
+            self.dismiss(None)
+
+
+class BugOrMissedReqModal(ModalScreen[dict | None]):
+    DEFAULT_CSS = (
+        """
+        BugOrMissedReqModal {
+            align: center middle;
+            background: rgba(9, 13, 22, 0.78);
+        }
+        """
+        + SHARED_MODAL_CSS
+    )
+    BINDINGS = [("escape", "cancel", "Batal")]
+
+    def __init__(self, default_env: str = "Staging", default_wave: str = "Up 1 W 1", default_pic: str = "QA Team") -> None:
+        super().__init__()
+        self._env = default_env if default_env in BUG_ENVS else "Staging"
+        self._wave = default_wave if default_wave in BUG_UP_WAVES else "Up 1 W 1"
+        self._pic = default_pic or "QA Team"
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="modal-dialog"):
+            yield Label("Input Bug Report / Missed Requirement", id="modal-title")
+            with VerticalScroll(id="modal-body"):
+                yield Label("Jenis Catatan", classes="field-label")
+                yield Select(
+                    [("Reporting Bug (Defect)", "bug"), ("List Missed Requirement (Gap Scope)", "missed")],
+                    value="bug",
+                    allow_blank=False,
+                    id="bm-kind",
+                )
+                yield Label("User / Role", classes="field-label")
+                yield Select([(r, r) for r in BUG_USER_ROLES], value="Trainer", allow_blank=False, id="bm-user")
+                yield Label("Platform", classes="field-label")
+                yield Select([(p, p) for p in BUG_PLATFORMS], value="LMS", allow_blank=False, id="bm-platform")
+                yield Label("User Story ID (mis. SB046)", classes="field-label")
+                yield Input(placeholder="SB046", id="bm-story")
+                yield Label("Feature (mis. Trainer - edit detail profile)", classes="field-label")
+                yield Input(placeholder="Nama fitur...", id="bm-feature")
+                yield Label("Description (Actual Defect / Gap)", classes="field-label")
+                yield Input(placeholder="Jelaskan ketidaksesuaian aktual secara spesifik...", id="bm-desc")
+                yield Label("Expected Result", classes="field-label")
+                yield Input(placeholder="Jelaskan perilaku/validasi yang diharapkan...", id="bm-expected")
+                yield Label("Attachment Failed (URL Drive / Loom / path)", classes="field-label")
+                yield Input(placeholder="https://drive.google.com/... atau evidence/...", id="bm-att-fail")
+                yield Label("Attachment Passed (jika sudah retest)", classes="field-label")
+                yield Input(placeholder="Opsional: bukti lolos retest", id="bm-att-pass")
+                yield Label("Assignee Dev (mis. FE Syahidul Akbar)", classes="field-label")
+                yield Input(placeholder="FE / BE / Mobile <Nama>", id="bm-dev")
+                yield Label("Status", classes="field-label")
+                yield Select([(s, s) for s in BUG_STATUSES], value="New", allow_blank=False, id="bm-status")
+                yield Label("Priority", classes="field-label")
+                yield Select([(p, p) for p in BUG_PRIORITIES], value="Medium", allow_blank=False, id="bm-prio")
+                yield Label("Up (Release Wave — khusus Bug)", classes="field-label")
+                yield Select([(w, w) for w in BUG_UP_WAVES], value=self._wave, allow_blank=False, id="bm-wave")
+                yield Label("ENV", classes="field-label")
+                yield Select([(e, e) for e in BUG_ENVS], value=self._env, allow_blank=False, id="bm-env")
+                yield Label("Finding At (khusus Bug)", classes="field-label")
+                yield Select([(f, f) for f in BUG_FINDING_AT], value="Internal QA", allow_blank=False, id="bm-finding")
+                yield Label("Ticket Ref URL (khusus Missed Requirement)", classes="field-label")
+                yield Input(placeholder="https://tracker.example.com/project/.../issue/...", id="bm-taiga")
+                yield Label("Notes", classes="field-label")
+                yield Input(placeholder="Catatan tambahan / diskusi QA-Dev", id="bm-notes")
+            with Horizontal(id="modal-actions"):
+                yield Button("Simpan", id="btn-bm-save", classes="btn-accent")
+                yield Button("Batal", id="btn-bm-cancel")
+
+    def on_mount(self) -> None:
+        self.query_one("#bm-feature", Input).focus()
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+    def _submit(self) -> None:
+        feature = self.query_one("#bm-feature", Input).value.strip()
+        desc = self.query_one("#bm-desc", Input).value.strip()
+        if not feature or not desc:
+            self.app.notify("Feature dan Description wajib diisi.", severity="warning")
+            return
+        self.dismiss(
+            {
+                "kind": str(self.query_one("#bm-kind", Select).value or "bug"),
+                "user": str(self.query_one("#bm-user", Select).value or "All User"),
+                "platform": str(self.query_one("#bm-platform", Select).value or "LMS"),
+                "user_story": self.query_one("#bm-story", Input).value.strip(),
+                "feature": feature,
+                "description": desc,
+                "expected": self.query_one("#bm-expected", Input).value.strip(),
+                "att_fail": self.query_one("#bm-att-fail", Input).value.strip() or "N/A",
+                "att_pass": self.query_one("#bm-att-pass", Input).value.strip(),
+                "assignee_dev": self.query_one("#bm-dev", Input).value.strip(),
+                "status": str(self.query_one("#bm-status", Select).value or "New"),
+                "priority": str(self.query_one("#bm-prio", Select).value or "Medium"),
+                "up_wave": str(self.query_one("#bm-wave", Select).value or self._wave),
+                "env": str(self.query_one("#bm-env", Select).value or self._env),
+                "finding_at": str(self.query_one("#bm-finding", Select).value or "Internal QA"),
+                "taiga_ref": self.query_one("#bm-taiga", Input).value.strip(),
+                "notes": self.query_one("#bm-notes", Input).value.strip(),
+                "created_by": self._pic,
+            }
+        )
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        if event.button.id == "btn-bm-save":
+            self._submit()
+        else:
+            self.dismiss(None)
+
+
+class FormulaOrLogModal(ModalScreen[dict | None]):
+    DEFAULT_CSS = (
+        """
+        FormulaOrLogModal {
+            align: center middle;
+            background: rgba(9, 13, 22, 0.78);
+        }
+        """
+        + SHARED_MODAL_CSS
+    )
+    BINDINGS = [("escape", "cancel", "Batal")]
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="modal-dialog"):
+            yield Label("Input Audit Formula / Log Activity CRUD", id="modal-title")
+            with VerticalScroll(id="modal-body"):
+                yield Label("Sheet Tujuan", classes="field-label")
+                yield Select(
+                    [("Formula (Audit Metric & API)", "formula"), ("Log Activity (Matriks CRUD BE & FE)", "log")],
+                    value="formula",
+                    allow_blank=False,
+                    id="fl-kind",
+                )
+                yield Label("User / Role", classes="field-label")
+                yield Select([(r, r) for r in FORMULA_ROLES], value="Admin", allow_blank=False, id="fl-user")
+                yield Label("Page (Formula) / Menu (Log Activity)", classes="field-label")
+                yield Input(placeholder="Main Dashboard / Management", id="fl-page-menu")
+                yield Label("Value Metric (Formula) / Sub Menu (Log Activity)", classes="field-label")
+                yield Input(placeholder="Passing Rate / All User", id="fl-val-sub")
+                yield Label("Widget Type (khusus Formula)", classes="field-label")
+                yield Select([(t, t) for t in FORMULA_TYPES], value="Card", allow_blank=False, id="fl-wtype")
+                yield Label("Description / Rumus Bisnis (khusus Formula)", classes="field-label")
+                yield Input(placeholder="avg passing rate semua trainee", id="fl-desc")
+                yield Label("API Endpoint & Field (khusus Formula)", classes="field-label")
+                yield Input(placeholder="/v1/report/dashboard-widget?roles=admin -> passing_rate", id="fl-api")
+                yield Checkbox("Checking by QA = True (Formula)", value=True, id="fl-checked")
+                yield Label("Log Activity — Expected Action (R/C/D/U)", classes="field-label")
+                yield Checkbox("Expected: Read", value=True, id="fl-er")
+                yield Checkbox("Expected: Create", value=False, id="fl-ec")
+                yield Checkbox("Expected: Delete", value=False, id="fl-ed")
+                yield Checkbox("Expected: Update", value=False, id="fl-eu")
+                yield Label("Log Activity — BE & FE TESTED (R/C/D/U)", classes="field-label")
+                yield Checkbox("Tested: Read", value=True, id="fl-tr")
+                yield Checkbox("Tested: Create", value=False, id="fl-tc")
+                yield Checkbox("Tested: Delete", value=False, id="fl-td")
+                yield Checkbox("Tested: Update", value=False, id="fl-tu")
+            with Horizontal(id="modal-actions"):
+                yield Button("Simpan", id="btn-fl-save", classes="btn-accent")
+                yield Button("Batal", id="btn-fl-cancel")
+
+    def on_mount(self) -> None:
+        self.query_one("#fl-page-menu", Input).focus()
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+    def _submit(self) -> None:
+        page_menu = self.query_one("#fl-page-menu", Input).value.strip()
+        if not page_menu:
+            self.app.notify("Page / Menu wajib diisi.", severity="warning")
+            return
+        self.dismiss(
+            {
+                "kind": str(self.query_one("#fl-kind", Select).value or "formula"),
+                "user": str(self.query_one("#fl-user", Select).value or "Admin"),
+                "page_menu": page_menu,
+                "val_sub": self.query_one("#fl-val-sub", Input).value.strip(),
+                "widget_type": str(self.query_one("#fl-wtype", Select).value or "Card"),
+                "description": self.query_one("#fl-desc", Input).value.strip(),
+                "api": self.query_one("#fl-api", Input).value.strip(),
+                "checked_by_qa": self.query_one("#fl-checked", Checkbox).value,
+                "exp_read": self.query_one("#fl-er", Checkbox).value,
+                "exp_create": self.query_one("#fl-ec", Checkbox).value,
+                "exp_delete": self.query_one("#fl-ed", Checkbox).value,
+                "exp_update": self.query_one("#fl-eu", Checkbox).value,
+                "tested_read": self.query_one("#fl-tr", Checkbox).value,
+                "tested_create": self.query_one("#fl-tc", Checkbox).value,
+                "tested_delete": self.query_one("#fl-td", Checkbox).value,
+                "tested_update": self.query_one("#fl-tu", Checkbox).value,
+            }
+        )
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        if event.button.id == "btn-fl-save":
             self._submit()
         else:
             self.dismiss(None)

@@ -10,3 +10,5 @@ HANDOFF.md
 *.log
 *.xlsx
 QA_Report.html
+docs/qa-reporting-guide.html
+tests/data/*_guest.json
