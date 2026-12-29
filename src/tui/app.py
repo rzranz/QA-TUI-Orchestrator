@@ -589,7 +589,7 @@ class QATuiApp(App):
     }
 
     #author-watermark {
-        height: 1;
+        height: auto;
         padding: 0 2;
         background: #090d16;
         color: #64748b;
