@@ -7,6 +7,7 @@ import subprocess
 import sys
 from typing import Any, Callable
 from urllib.parse import urlparse
+import webbrowser
 
 from textual import events, work
 from textual.app import App, ComposeResult
@@ -586,6 +587,15 @@ class QATuiApp(App):
         color: #cbd5e1;
         border: solid #1e293b;
     }
+
+    #author-watermark {
+        height: 1;
+        padding: 0 2;
+        background: #090d16;
+        color: #64748b;
+        content-align: right middle;
+        border-top: solid #1e293b;
+    }
     """
 
     BINDINGS = [
@@ -697,6 +707,10 @@ class QATuiApp(App):
                             yield Button("Export Log", id="btn-export-log")
                             yield Button("Clear Log", id="btn-clear-log")
                         yield RichLog(id="process-log", highlight=True, markup=True)
+        yield Static(
+            "Built by [@click=app.open_author][#38bdf8 underline]randizp.my.id[/#38bdf8 underline][/]",
+            id="author-watermark",
+        )
         yield Footer()
 
     def on_mount(self) -> None:
@@ -715,6 +729,10 @@ class QATuiApp(App):
             main_layout.add_class("stacked")
         else:
             main_layout.remove_class("stacked")
+
+    def action_open_author(self) -> None:
+        webbrowser.open("https://randizp.my.id")
+        self.notify("Membuka https://randizp.my.id")
 
     def load_initial_target(self) -> None:
         report = self._read_current_report()

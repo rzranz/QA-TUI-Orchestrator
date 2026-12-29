@@ -46,5 +46,6 @@ def test_tui_mounts_headless() -> None:
             assert app.title == "QA tools"
             assert app.query_one("#findings-table") is not None
             assert app.query_one("#process-log") is not None
+            assert app.query_one("#author-watermark") is not None
 
     asyncio.run(_run())
