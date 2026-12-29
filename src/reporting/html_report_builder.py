@@ -399,7 +399,8 @@ def build_html_report(
     .b-neutral {{ background: var(--surface-soft); color: var(--muted); }}
 
     .tech-chip {{
-      display: inline-block;
+      display: block;
+      max-width: 100%;
       margin-top: 10px;
       padding: 6px 12px;
       border-radius: 8px;
@@ -407,6 +408,8 @@ def build_html_report(
       border: 1px solid rgba(56, 189, 248, 0.22);
       color: #bae6fd;
       font-size: 12.5px;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }}
     code {{
       font-family: Consolas, 'Cascadia Code', monospace;
@@ -415,6 +418,8 @@ def build_html_report(
       padding: 2px 6px;
       border-radius: 5px;
       font-size: 12.5px;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }}
     .muted {{ color: var(--muted); }}
     .sub {{ font-size: 12.5px; color: var(--muted); margin-top: 3px; }}
@@ -432,14 +437,15 @@ def build_html_report(
       max-width: 1120px;
       width: 100%;
       margin: 0 auto;
-      padding: 42px 48px;
+      padding: 36px 48px;
       display: flex;
       flex-direction: column;
-      justify-content: center;
+      justify-content: flex-start;
       opacity: 0;
       transform: translateY(16px);
       pointer-events: none;
       transition: opacity 0.28s ease, transform 0.28s ease;
+      overflow-x: hidden;
       overflow-y: auto;
     }}
     .slide.active {{ opacity: 1; transform: translateY(0); pointer-events: auto; }}
@@ -451,17 +457,17 @@ def build_html_report(
     .slide h2 {{ font-size: clamp(24px, 2.8vw, 34px); line-height: 1.25; font-weight: 700; margin-bottom: 14px; }}
     .slide-lead {{ font-size: 17px; color: #cbd5e1; max-width: 820px; margin-bottom: 28px; line-height: 1.65; }}
 
-    .kpi-grid {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; margin-bottom: 24px; }}
-    .kpi-card {{ background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 24px; }}
+    .kpi-grid {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; margin-bottom: 24px; width: 100%; }}
+    .kpi-card {{ background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 24px; min-width: 0; overflow-wrap: anywhere; }}
     .kpi-card .k-title {{ font-size: 13px; color: var(--muted); font-weight: 600; margin-bottom: 10px; }}
     .kpi-card .k-num {{ font-size: 34px; font-weight: 800; line-height: 1.1; margin-bottom: 8px; }}
     .kpi-card .k-desc {{ font-size: 13.5px; color: #cbd5e1; }}
 
-    .story-grid-2 {{ display: grid; grid-template-columns: repeat(2, 1fr); gap: 24px; }}
-    .story-grid-3 {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }}
-    .story-card {{ background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 26px; }}
-    .story-card h3 {{ font-size: 18px; margin-bottom: 10px; font-weight: 700; }}
-    .story-card p {{ font-size: 15px; color: #cbd5e1; line-height: 1.65; }}
+    .story-grid-2 {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; width: 100%; }}
+    .story-grid-3 {{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; width: 100%; }}
+    .story-card {{ background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 26px; min-width: 0; overflow-wrap: anywhere; word-break: break-word; }}
+    .story-card h3 {{ font-size: 18px; margin-bottom: 10px; font-weight: 700; overflow-wrap: anywhere; }}
+    .story-card p {{ font-size: 15px; color: #cbd5e1; line-height: 1.65; overflow-wrap: anywhere; }}
 
     .link-appendix {{
       margin-top: 22px;
