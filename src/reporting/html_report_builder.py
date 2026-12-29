@@ -69,6 +69,8 @@ def _friendly_bug_summary(bug: BugItem) -> tuple[str, str, str]:
             f"Teknis: {bug.actual.splitlines()[0]} (mode Guest)",
         )
     first_line = (bug.actual or "").splitlines()[0] if bug.actual else "-"
+    if len(first_line) > 120:
+        first_line = first_line[:117].rsplit(" ", 1)[0] + "..."
     return (
         bug.title,
         f"Ditemukan ketidaksesuaian pada modul {bug.module}. Hasil aktual berbeda dari ekspektasi pengujian.",
@@ -440,12 +442,13 @@ def build_html_report(
       padding: 24px 44px;
       display: flex;
       flex-direction: column;
-      justify-content: center;
+      justify-content: flex-start;
       opacity: 0;
       transform: translateY(16px);
       pointer-events: none;
       transition: opacity 0.28s ease, transform 0.28s ease;
-      overflow: hidden;
+      overflow-x: hidden;
+      overflow-y: auto;
     }}
     .slide.active {{ opacity: 1; transform: translateY(0); pointer-events: auto; }}
     .slide-kicker {{
@@ -465,9 +468,9 @@ def build_html_report(
     .story-grid-2 {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; width: 100%; }}
     .story-grid-3 {{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; width: 100%; }}
     .story-card {{ background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 18px 20px; min-width: 0; overflow-wrap: anywhere; word-break: break-word; }}
-    .story-card h3 {{ font-size: 16px; margin-bottom: 8px; font-weight: 700; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }}
-    .story-card p {{ font-size: 13.5px; color: #cbd5e1; line-height: 1.5; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }}
-    .slide .tech-chip {{ font-size: 11.5px; padding: 6px 10px; margin-top: 10px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }}
+    .story-card h3 {{ font-size: 16px; margin-bottom: 8px; font-weight: 700; overflow-wrap: anywhere; }}
+    .story-card p {{ font-size: 13.5px; color: #cbd5e1; line-height: 1.5; overflow-wrap: anywhere; }}
+    .slide .tech-chip {{ font-size: 11.5px; padding: 6px 10px; margin-top: 10px; }}
 
     .link-appendix {{
       margin-top: 22px;
