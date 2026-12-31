@@ -269,10 +269,32 @@ def has_blocked_url_segment(path: str) -> bool:
     return False
 
 
+NAMESPACE_PREFIXES = frozenset({
+    "admin",
+    "app",
+    "dashboard",
+    "panel",
+    "portal",
+    "console",
+    "manage",
+    "backoffice",
+})
+DYNAMIC_ID_SEGMENT_PATTERN = re.compile(
+    r"^(?:\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{16,})$",
+    re.IGNORECASE,
+)
+
+
 def get_nested_path_prefix(url: str) -> str | None:
     path = urlparse(url).path
     segments = [seg.strip().lower() for seg in unquote(path).strip("/").split("/") if seg.strip()]
     if len(segments) < 2:
+        return None
+    if (
+        len(segments) == 2
+        and segments[0] in NAMESPACE_PREFIXES
+        and not DYNAMIC_ID_SEGMENT_PATTERN.match(segments[1])
+    ):
         return None
     return "/" + "/".join(segments[:-1])
 
@@ -400,7 +422,12 @@ async def run_auth(
                 pending_tasks.add(task)
                 task.add_done_callback(pending_tasks.discard)
 
+            def on_frame_navigated(frame) -> None:
+                if frame == target_page.main_frame:
+                    on_load()
+
             target_page.on("load", on_load)
+            target_page.on("framenavigated", on_frame_navigated)
             target_page.on("close", check_all_closed)
 
         context.on("close", on_context_close)
