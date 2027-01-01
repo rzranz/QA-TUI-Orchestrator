@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#fcfcfc" />
+  <title>QA TUI Orchestrator - Panduan Operasional</title>
+  <link rel="stylesheet" href="guide.css" />
+</head>
+<body>
+  <a class="skip-link" href="#mainStage">Lewati ke Konten Utama</a>
+
+  <header class="site-header">
+    <div class="site-header-inner">
+      <nav class="floating-nav-pill" aria-label="Navigasi Utama">
+        <a href="index.html" class="brand-link">
+          <span class="brand-mark" aria-hidden="true">QA</span>
+          <span class="brand-name">QA TUI Orchestrator</span>
+        </a>
+
+        <div class="mode-switcher">
+          <a href="index.html" class="mode-link active" aria-current="page">Beranda</a>
+          <a href="setup.html" class="mode-link">Setup</a>
+          <a href="manual-e2e.html" class="mode-link">Manual E2E</a>
+          <a href="smart-automation.html" class="mode-link">Smart Inspect</a>
+          <a href="tui-hubs.html" class="mode-link">6 Tombol TUI</a>
+          <a href="cli-reference.html" class="mode-link">CLI &amp; Output</a>
+        </div>
+
+        <div class="header-actions">
+          <button type="button" class="nav-btn" id="searchTriggerBtn" aria-label="Cari di Panduan (Ctrl+K)">
+            <span>Cari</span>
+            <span class="kbd-hint">Ctrl+K</span>
+          </button>
+          <button type="button" class="nav-btn" id="themeToggleBtn" aria-pressed="false">Mode Gelap</button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <nav class="mobile-mode-bar" aria-label="Navigasi Mobile">
+    <a href="index.html" class="mode-link active" aria-current="page">Beranda</a>
+    <a href="setup.html" class="mode-link">Setup</a>
+    <a href="manual-e2e.html" class="mode-link">Manual E2E</a>
+    <a href="smart-automation.html" class="mode-link">Smart Inspect</a>
+    <a href="tui-hubs.html" class="mode-link">6 Tombol TUI</a>
+    <a href="cli-reference.html" class="mode-link">CLI &amp; Output</a>
+  </nav>
+
+  <main class="stage" id="mainStage" tabindex="-1">
+    <section class="hero-block">
+      <h1 class="hero-title">QA TUI ORCHESTRATOR</h1>
+      <p class="hero-sub-serif">Panduan operasional modular untuk setup, Manual E2E, dan Smart Automation.</p>
+      <p class="hero-lead">
+        Setiap topik dipisahkan ke halamannya sendiri agar mudah dibaca dan langsung bisa dipraktikkan. Pilih bagian
+        yang kamu butuhkan di bawah, lengkap dengan contoh pengisian dan perintah siap salin.
+      </p>
+
+      <div class="hero-ctas">
+        <a href="setup.html" class="btn-primary">Mulai dari Setup (4 Langkah)</a>
+        <a href="manual-e2e.html" class="btn-secondary">Pelajari Manual E2E</a>
+      </div>
+
+      <div class="meta-strip">
+        <div>
+          <div class="meta-label">Stack Inti</div>
+          <div class="meta-value">Python 3.11+ · Textual · Playwright</div>
+        </div>
+        <div>
+          <div class="meta-label">Manual E2E</div>
+          <div class="meta-value">Console + 4xx/5xx + Error Banner</div>
+        </div>
+        <div>
+          <div class="meta-label">Smart Automation</div>
+          <div class="meta-value">Inspect Path -> Variabel Otomatis</div>
+        </div>
+        <div>
+          <div class="meta-label">Output Laporan</div>
+          <div class="meta-value">Excel 4+ Sheet &amp; HTML 6 Slide</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-block">
+      <h2>Pilih Halaman Panduan</h2>
+      <p class="section-desc">
+        Setiap halaman fokus membahas satu area secara tuntas tanpa mencampur topik lain.
+      </p>
+
+      <div class="topic-grid">
+        <a href="setup.html" class="topic-card">
+          <div>
+            <div class="topic-num">01 / INSTALASI</div>
+            <h3>Setup &amp; Konfigurasi Awal</h3>
+            <p class="topic-desc">Virtualenv Windows/macOS, install dependencies &amp; Chromium, template <code>.env</code> siap salin, serta checklist progres.</p>
+          </div>
+          <span class="topic-link-label">Buka halaman Setup</span>
+        </a>
+
+        <a href="manual-e2e.html" class="topic-card">
+          <div>
+            <div class="topic-num">02 / PENGUJIAN MANUAL</div>
+            <h3>Manual E2E &amp; Error Evidence</h3>
+            <p class="topic-desc">Contoh pengisian form siap salin, status <code>Auto</code>, tangkapan console + HTTP 4xx/5xx + response body, dan screenshot ber-banner.</p>
+          </div>
+          <span class="topic-link-label">Buka halaman Manual E2E</span>
+        </a>
+
+        <a href="smart-automation.html" class="topic-card">
+          <div>
+            <div class="topic-num">03 / OTOMASI CERDAS</div>
+            <h3>Smart Path &amp; Endpoint Inspector</h3>
+            <p class="topic-desc">Cara inspect <code>/login</code> maupun <code>/api/v1/login</code> agar variabel muncul otomatis, plus template JSON siap salin.</p>
+          </div>
+          <span class="topic-link-label">Buka halaman Smart Inspect</span>
+        </a>
+
+        <a href="tui-hubs.html" class="topic-card">
+          <div>
+            <div class="topic-num">04 / ANTARMUKA TUI</div>
+            <h3>Peta 6 Tombol Inti TUI</h3>
+            <p class="topic-desc">Fungsi detail 6 tombol sidebar (Setup, Recon, Manual, Custom, Suite, Report) dan urutan alur kerja end-to-end.</p>
+          </div>
+          <span class="topic-link-label">Buka halaman 6 Tombol TUI</span>
+        </a>
+
+        <a href="cli-reference.html" class="topic-card">
+          <div>
+            <div class="topic-num">05 / REFERENSI TEKNIS</div>
+            <h3>CLI Mandiri, Output &amp; Shortcuts</h3>
+            <p class="topic-desc">Daftar perintah terminal mandiri siap salin, lokasi file artefak di <code>output/</code>, dan keyboard shortcuts TUI.</p>
+          </div>
+          <span class="topic-link-label">Buka halaman CLI &amp; Output</span>
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="site-footer-inner">
+      <div class="footer-top">
+        <div>
+          <div class="footer-title">QA TUI ORCHESTRATOR</div>
+          <p class="footer-desc">
+            Dokumentasi modular untuk pengujian QA berbasis terminal: Manual E2E dengan evidence error otomatis, Smart
+            Path/Endpoint Inspector, Auto Regression, Guarded k6, serta laporan Excel dan HTML.
+          </p>
+        </div>
+        <div>
+          <div class="footer-col-title">Halaman Panduan</div>
+          <ul class="footer-links">
+            <li><a href="setup.html">01. Setup &amp; Instalasi</a></li>
+            <li><a href="manual-e2e.html">02. Manual E2E Recorder</a></li>
+            <li><a href="smart-automation.html">03. Smart Path Inspector</a></li>
+            <li><a href="tui-hubs.html">04. Peta 6 Tombol TUI</a></li>
+            <li><a href="cli-reference.html">05. CLI, Output &amp; Shortcuts</a></li>
+          </ul>
+        </div>
+        <div>
+          <div class="footer-col-title">Quick Info</div>
+          <ul class="footer-links">
+            <li><span>Entry: <code>python -m src.tui.app</code></span></li>
+            <li><span>Tests: <code>tests/test_smoke_unit.py</code></span></li>
+            <li><span>Tekan <code>Ctrl+K</code> untuk cari lintas halaman</span></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>QA TUI Orchestrator Documentation</span>
+        <span>Offline-ready · Multi-Page · Light &amp; Dark Theme</span>
+      </div>
+    </div>
+  </footer>
+
+  <div class="search-backdrop" id="searchBackdrop" role="dialog" aria-modal="true" aria-label="Pencarian Panduan">
+    <div class="search-dialog">
+      <div class="search-head">
+        <input type="search" class="search-input" id="searchInput" placeholder="Cari topik lintas halaman (setup, .env, E2E, login, API, CLI)..." autocomplete="off" />
+        <button type="button" class="inline-copy-btn" id="searchCloseBtn">ESC</button>
+      </div>
+      <div class="search-results" id="searchResults"></div>
+    </div>
+  </div>
+
+  <script src="guide.js"></script>
+</body>
+</html>
