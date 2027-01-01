@@ -386,6 +386,8 @@ def run_custom_ui_suite(
     path: str = "",
     expected_text: str = "",
     save_scenario: bool = False,
+    headed: bool = False,
+    slow_mo: int = 300,
 ) -> int:
     clean_url = base_url.strip()
     clean_path = path.strip()
@@ -449,7 +451,10 @@ def run_custom_ui_suite(
 
     results: list[dict[str, Any]] = []
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=True)
+        browser = pw.chromium.launch(
+            headless=not headed,
+            slow_mo=slow_mo if headed else 0,
+        )
         try:
             for scenario in scenarios:
                 result = execute_ui_scenario(
@@ -495,6 +500,8 @@ def main() -> None:
     parser.add_argument("--path", default="")
     parser.add_argument("--expected-text", default="")
     parser.add_argument("--save-scenario", action="store_true")
+    parser.add_argument("--headed", action="store_true")
+    parser.add_argument("--slow-mo", type=int, default=300)
     args = parser.parse_args()
 
     exit_code = run_custom_ui_suite(
@@ -508,6 +515,8 @@ def main() -> None:
         path=args.path,
         expected_text=args.expected_text,
         save_scenario=args.save_scenario,
+        headed=args.headed,
+        slow_mo=args.slow_mo,
     )
     raise SystemExit(exit_code)
 

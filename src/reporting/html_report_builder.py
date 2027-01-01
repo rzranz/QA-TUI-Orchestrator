@@ -39,7 +39,7 @@ def parse_recon_log(log_text: str) -> dict[str, Any]:
             elif "interrupted by another navigation" in reason:
                 nav_interrupted.append(url)
             else:
-                other_failed.append(f"{url} — {reason[:120]}")
+                other_failed.append(f"{url}: {reason[:120]}")
     return {
         "total_failed": len(context_destroyed) + len(nav_interrupted) + len(other_failed),
         "context_destroyed": context_destroyed,
@@ -60,7 +60,7 @@ def _friendly_bug_summary(bug: BugItem) -> tuple[str, str, str]:
         return (
             "Pengecekan akses tanpa login perlu dikonfirmasi ulang sebagai Guest",
             "Skenario mengharapkan akses ditolak tanpa login, namun server mengembalikan berhasil karena alat uji masih membawa sesi login aktif. Perlu verifikasi ulang dalam mode tamu (Guest).",
-            f"Teknis: {bug.actual.splitlines()[0]} — gunakan 'Clear Session' di TUI lalu re-test.",
+            f"Teknis: {bug.actual.splitlines()[0]} (gunakan 'Clear Session' di TUI lalu re-test).",
         )
     if "401" in actual_low and bug.auth_mode == "guest":
         return (
@@ -81,7 +81,7 @@ def _friendly_bug_summary(bug: BugItem) -> tuple[str, str, str]:
 def _evidence_thumb(evidence: str, output_dir: Path) -> str:
     clean = (evidence or "").strip()
     if not clean or clean.upper() == "N/A":
-        return '<span class="muted">—</span>'
+        return '<span class="muted">-</span>'
     rel = clean.replace("\\", "/")
     full = output_dir / rel
     if not full.exists():
@@ -151,7 +151,7 @@ def build_html_report(
     perf_pass_routes = (len(perf.routes) - perf_fail_routes) if perf else 0
 
     needs_fix = high_bugs > 0 or fail_tcs > 0 or (perf is not None and perf.status == "Fail")
-    verdict_title = "Belum Siap Rilis Penuh — Perlu Perbaikan Prioritas" if needs_fix else "Siap Rilis"
+    verdict_title = "Belum Siap Rilis Penuh: Perlu Perbaikan Prioritas" if needs_fix else "Siap Rilis"
     verdict_cls = "b-fail" if needs_fix else "b-pass"
     generated_at = datetime.now().strftime("%d %b %Y, %H:%M WIB")
 
@@ -163,7 +163,7 @@ def build_html_report(
         slide_bug_cards.append(
             f"""
             <div class="story-card" style="border-top: 3px solid {border};">
-              <div style="margin-bottom:12px;">{_badge(bug.severity)} &nbsp;<code>{_esc(bug.id)}</code></div>
+              <div class="card-meta">{_badge(bug.severity)}<code>{_esc(bug.id)}</code></div>
               <h3>{_esc(f_title)}</h3>
               <p>{_esc(f_desc)}</p>
               <div class="tech-chip">{_esc(f_tech)}</div>
@@ -174,6 +174,10 @@ def build_html_report(
         slide_bug_cards.append(
             '<div class="story-card"><h3>Tidak Ada Bug Terbuka</h3><p>Seluruh pemeriksaan otomatis maupun kustom berjalan bersih tanpa temuan bug.</p></div>'
         )
+    bug_count_shown = len(slide_bug_cards)
+    slide_bug_grid_cls = (
+        "story-grid-1" if bug_count_shown == 1 else ("story-grid-2" if bug_count_shown == 2 else "story-grid-3")
+    )
 
     # Performance visual bars & detail rows
     slide_perf_bars = '<p class="muted">Pengujian beban (k6) belum dijalankan pada sesi ini.</p>'
@@ -313,13 +317,14 @@ def build_html_report(
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Laporan Kualitas QA — {_esc(site_name)}</title>
+  <title>Laporan Kualitas QA: {_esc(site_name)}</title>
   <style>
     :root {{
       --bg: #0b1120;
       --surface: #111827;
       --surface-soft: #172033;
       --border: #243047;
+      --border-strong: #334155;
       --text: #f1f5f9;
       --muted: #94a3b8;
       --accent: #38bdf8;
@@ -337,58 +342,69 @@ def build_html_report(
       font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.65;
+      line-height: 1.6;
       min-height: 100vh;
+    }}
+    button, a[href], select, summary {{ cursor: pointer; }}
+    button:disabled {{ cursor: not-allowed; opacity: 0.42; }}
+    button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {{
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
     }}
 
     .topbar {{
       position: sticky;
       top: 0;
       z-index: 50;
-      display: flex;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
       align-items: center;
-      justify-content: space-between;
       gap: 16px;
-      padding: 14px 32px;
-      background: rgba(11, 17, 32, 0.92);
+      padding: 12px 32px;
+      background: rgba(11, 17, 32, 0.94);
       backdrop-filter: blur(10px);
       border-bottom: 1px solid var(--border);
     }}
-    .brand {{ display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; }}
-    .brand-dot {{ width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent); }}
+    .brand {{ display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 14.5px; letter-spacing: -0.01em; }}
+    .brand-tag {{
+      display: inline-flex; align-items: center;
+      padding: 2px 8px; border-radius: 6px;
+      background: var(--accent-soft); color: var(--accent);
+      font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em;
+    }}
     .mode-switch {{
       display: inline-flex;
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 999px;
-      padding: 4px;
+      border-radius: 10px;
+      padding: 3px;
       gap: 4px;
     }}
     .mode-btn {{
       border: none;
       background: transparent;
       color: var(--muted);
-      padding: 8px 18px;
-      border-radius: 999px;
-      font-size: 13.5px;
+      padding: 7px 16px;
+      border-radius: 7px;
+      font-size: 13px;
       font-weight: 600;
-      cursor: pointer;
-      transition: all 0.2s ease;
+      transition: background-color 0.18s ease, color 0.18s ease;
     }}
+    .mode-btn:hover {{ color: var(--text); }}
     .mode-btn.active {{ background: var(--accent); color: #082f49; }}
-    .top-actions {{ display: flex; align-items: center; gap: 12px; }}
+    .top-actions {{ display: flex; align-items: center; justify-content: flex-end; gap: 12px; }}
     .btn-ghost {{
       background: var(--surface);
       color: var(--text);
       border: 1px solid var(--border);
-      padding: 8px 14px;
+      padding: 7px 14px;
       border-radius: 8px;
       font-size: 13px;
       font-weight: 600;
-      cursor: pointer;
       text-decoration: none;
+      transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
     }}
-    .btn-ghost:hover {{ border-color: var(--accent); color: var(--accent); }}
+    .btn-ghost:hover:not(:disabled) {{ border-color: var(--accent); color: var(--accent); background: var(--surface-soft); }}
 
     .badge {{
       display: inline-flex; align-items: center;
@@ -430,81 +446,163 @@ def build_html_report(
     #view-presentation {{
       display: flex;
       flex-direction: column;
-      height: calc(100vh - 67px);
+      height: calc(100vh - 61px);
     }}
     .deck-stage {{ flex: 1; position: relative; overflow: hidden; }}
     .slide {{
       position: absolute;
       inset: 0;
-      max-width: 1120px;
       width: 100%;
-      margin: 0 auto;
-      padding: 24px 44px;
+      padding: 28px 48px;
       display: flex;
       flex-direction: column;
-      justify-content: flex-start;
       opacity: 0;
-      transform: translateY(16px);
+      transform: translateY(10px);
       pointer-events: none;
-      transition: opacity 0.28s ease, transform 0.28s ease;
+      transition: opacity 0.22s ease, transform 0.22s ease;
       overflow-x: hidden;
       overflow-y: auto;
     }}
     .slide.active {{ opacity: 1; transform: translateY(0); pointer-events: auto; }}
+    .slide-inner {{
+      width: 100%;
+      max-width: 1180px;
+      margin: auto;
+      display: flex;
+      flex-direction: column;
+    }}
+    .slide-header {{
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 24px;
+      padding-bottom: 20px;
+      margin-bottom: 24px;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }}
+    .slide-header-main {{ flex: 1; min-width: 280px; }}
     .slide-kicker {{
-      font-size: 12.5px; text-transform: uppercase; letter-spacing: 1.8px;
+      font-size: 12px; text-transform: uppercase; letter-spacing: 0.12em;
       color: var(--accent); font-weight: 700; margin-bottom: 8px;
     }}
-    .slide h1 {{ font-size: clamp(28px, 3.4vw, 42px); line-height: 1.18; font-weight: 800; margin-bottom: 14px; }}
-    .slide h2 {{ font-size: clamp(20px, 2.4vw, 30px); line-height: 1.25; font-weight: 700; margin-bottom: 8px; }}
-    .slide-lead {{ font-size: 15px; color: #cbd5e1; max-width: 820px; margin-bottom: 18px; line-height: 1.55; }}
+    .slide h1 {{ font-size: clamp(28px, 3.2vw, 40px); line-height: 1.15; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 10px; }}
+    .slide h2 {{ font-size: clamp(22px, 2.5vw, 32px); line-height: 1.2; font-weight: 700; letter-spacing: -0.015em; margin-bottom: 8px; }}
+    .slide-lead {{ font-size: 15px; color: #cbd5e1; max-width: 780px; line-height: 1.55; }}
+    .verdict-box {{
+      display: inline-flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+      padding: 12px 16px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      max-width: 360px;
+    }}
+    .verdict-label {{
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }}
+    .verdict-box.b-fail {{ border-color: rgba(248, 113, 113, 0.35); background: rgba(248, 113, 113, 0.08); }}
+    .verdict-box.b-pass {{ border-color: rgba(34, 197, 94, 0.35); background: rgba(34, 197, 94, 0.08); }}
+    .verdict-value {{ font-size: 14px; font-weight: 700; line-height: 1.35; }}
+    .verdict-box.b-fail .verdict-value {{ color: var(--fail); }}
+    .verdict-box.b-pass .verdict-value {{ color: var(--pass); }}
 
-    .kpi-grid {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; margin-bottom: 18px; width: 100%; }}
-    .kpi-card {{ background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 20px; min-width: 0; overflow-wrap: anywhere; }}
-    .kpi-card .k-title {{ font-size: 13px; color: var(--muted); font-weight: 600; margin-bottom: 8px; }}
-    .kpi-card .k-num {{ font-size: 32px; font-weight: 800; line-height: 1.1; margin-bottom: 6px; }}
-    .kpi-card .k-desc {{ font-size: 13px; color: #cbd5e1; }}
+    .kpi-grid {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; width: 100%; }}
+    .kpi-card {{
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      min-height: 186px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 22px;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }}
+    .kpi-card .k-title {{ font-size: 13px; color: var(--muted); font-weight: 600; margin-bottom: 12px; }}
+    .kpi-card .k-num {{
+      font-size: clamp(30px, 3vw, 38px);
+      font-weight: 800;
+      line-height: 1.05;
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+      margin-bottom: 12px;
+    }}
+    .kpi-card .k-desc {{ font-size: 13px; color: #cbd5e1; line-height: 1.5; margin-top: auto; }}
 
+    .story-grid-1 {{ display: grid; grid-template-columns: minmax(0, 820px); gap: 20px; width: 100%; }}
     .story-grid-2 {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; width: 100%; }}
     .story-grid-3 {{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; width: 100%; }}
-    .story-card {{ background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 18px 20px; min-width: 0; overflow-wrap: anywhere; word-break: break-word; }}
-    .story-card h3 {{ font-size: 16px; margin-bottom: 8px; font-weight: 700; overflow-wrap: anywhere; }}
-    .story-card p {{ font-size: 13.5px; color: #cbd5e1; line-height: 1.5; overflow-wrap: anywhere; }}
-    .slide .tech-chip {{ font-size: 11.5px; padding: 6px 10px; margin-top: 10px; }}
-
-    .link-appendix {{
-      margin-top: 22px;
-      align-self: flex-start;
-      background: transparent;
+    .story-card {{
+      display: flex;
+      flex-direction: column;
+      background: var(--surface);
       border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px 22px;
+      min-width: 0;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }}
+    .card-meta {{ display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }}
+    .story-card h3 {{ font-size: 16.5px; margin-bottom: 8px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }}
+    .story-card p {{ font-size: 13.5px; color: #cbd5e1; line-height: 1.55; overflow-wrap: anywhere; }}
+    .slide .tech-chip {{ font-size: 12px; padding: 8px 11px; margin-top: auto; padding-top: 8px; }}
+    .story-card .tech-chip {{ margin-top: auto; }}
+    .story-card p + .tech-chip {{ margin-top: 16px; }}
+
+    .slide-actions {{ margin-top: 22px; display: flex; align-items: center; gap: 12px; }}
+    .link-appendix {{
+      background: transparent;
+      border: 1px solid var(--border-strong);
       color: var(--accent);
       padding: 9px 16px;
-      border-radius: 999px;
-      font-size: 13.5px;
+      border-radius: 8px;
+      font-size: 13px;
       font-weight: 600;
-      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
     }}
     .link-appendix:hover {{ background: var(--accent-soft); border-color: var(--accent); }}
 
     .p-bar-row {{
       display: grid;
-      grid-template-columns: 155px 1fr 105px 86px;
+      grid-template-columns: minmax(150px, 210px) 1fr 92px 86px;
       align-items: center;
       gap: 14px;
       margin-bottom: 14px;
-      font-size: 14.5px;
+      font-size: 14px;
     }}
-    .p-bar-track {{ height: 14px; background: var(--surface-soft); border-radius: 999px; overflow: hidden; }}
+    .p-bar-row:last-of-type {{ margin-bottom: 0; }}
+    .p-bar-label {{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
+    .p-bar-track {{ height: 12px; background: var(--surface-soft); border-radius: 999px; overflow: hidden; }}
     .p-bar-fill {{ height: 100%; border-radius: 999px; }}
-    .p-bar-val {{ font-weight: 700; text-align: right; }}
+    .p-bar-val {{ font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }}
 
     .deck-footer {{
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 14px 32px; border-top: 1px solid var(--border);
-      background: rgba(11, 17, 32, 0.95);
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 16px;
+      padding: 12px 32px;
+      border-top: 1px solid var(--border);
+      background: rgba(11, 17, 32, 0.96);
     }}
-    .dots {{ display: flex; gap: 8px; align-items: center; }}
-    .dot {{ width: 9px; height: 9px; border-radius: 50%; background: var(--border); cursor: pointer; transition: all 0.2s; }}
+    .deck-nav {{ display: flex; gap: 10px; }}
+    .deck-meta {{ text-align: right; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }}
+    .dots {{ display: flex; gap: 8px; align-items: center; justify-content: center; }}
+    .dot {{
+      width: 9px; height: 9px; padding: 0; border: none;
+      border-radius: 50%; background: var(--border-strong);
+      transition: width 0.2s ease, background-color 0.2s ease;
+    }}
+    .dot:hover {{ background: var(--muted); }}
     .dot.active {{ width: 28px; border-radius: 999px; background: var(--accent); }}
 
     /* ==================== MODE 2: DETAILED APPENDIX ==================== */
@@ -674,11 +772,26 @@ def build_html_report(
       height: auto;
     }}
 
+    @media (prefers-reduced-motion: reduce) {{
+      .slide, .dot, .mode-btn, .btn-ghost, .link-appendix, #lightbox-img {{ transition: none !important; }}
+    }}
     @media (max-width: 960px) {{
-      .topbar {{ flex-wrap: wrap; padding: 12px 18px; }}
-      .slide {{ padding: 24px 20px; justify-content: flex-start; overflow-y: auto; }}
-      .kpi-grid, .story-grid-2, .story-grid-3, .drawer-grid {{ grid-template-columns: 1fr; }}
-      .p-bar-row {{ grid-template-columns: 120px 1fr 85px 72px; }}
+      .topbar {{ grid-template-columns: 1fr; justify-items: start; padding: 12px 18px; }}
+      .top-actions {{ justify-content: flex-start; }}
+      #view-presentation {{ height: auto; min-height: calc(100vh - 120px); }}
+      .deck-stage {{ min-height: 68vh; }}
+      .slide {{ padding: 24px 20px; }}
+      .slide-inner {{ margin: 0 auto; }}
+      .kpi-grid {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+      .story-grid-1, .story-grid-2, .story-grid-3, .drawer-grid {{ grid-template-columns: 1fr; }}
+      .p-bar-row {{ grid-template-columns: 120px 1fr 80px 76px; }}
+      .deck-footer {{ grid-template-columns: 1fr; justify-items: center; gap: 10px; padding: 12px 18px; }}
+      .deck-meta {{ text-align: center; }}
+    }}
+    @media (max-width: 640px) {{
+      .kpi-grid {{ grid-template-columns: 1fr; }}
+      .kpi-card {{ min-height: auto; }}
+      .mode-btn, .btn-ghost, .link-appendix {{ min-height: 44px; }}
     }}
     @media print {{
       .topbar, .deck-footer, .filter-bar, .link-appendix {{ display: none !important; }}
@@ -693,13 +806,13 @@ def build_html_report(
 <body>
   <header class="topbar">
     <div class="brand">
-      <span class="brand-dot"></span>
-      <span>QA Report • {_esc(site_name)}</span>
+      <span class="brand-tag">QA</span>
+      <span>{_esc(site_name)}</span>
     </div>
 
-    <div class="mode-switch" role="tablist">
-      <button type="button" class="mode-btn active" id="mode-pres" onclick="setMode('presentation')">Mode Presentasi (Tim)</button>
-      <button type="button" class="mode-btn" id="mode-detail" onclick="setMode('detail')">Lampiran Detail (QA Lead &amp; Dev)</button>
+    <div class="mode-switch" role="tablist" aria-label="Mode tampilan laporan">
+      <button type="button" role="tab" aria-selected="true" class="mode-btn active" id="mode-pres" onclick="setMode('presentation')">Mode Presentasi (Tim)</button>
+      <button type="button" role="tab" aria-selected="false" class="mode-btn" id="mode-detail" onclick="setMode('detail')">Lampiran Detail (QA Lead &amp; Dev)</button>
     </div>
 
     <div class="top-actions">
@@ -712,172 +825,218 @@ def build_html_report(
   <div id="view-presentation">
     <div class="deck-stage">
       <!-- Slide 1 -->
-      <section class="slide active">
-        <div class="slide-kicker">Slide 1 dari 6 • Ringkasan Kualitas</div>
-        <h1>Evaluasi Kualitas Aplikasi {_esc(site_name)}</h1>
-        <p class="slide-lead">
-          Pengujian menyeluruh terhadap <code>{_esc(report.target_url)}</code> mencakup tampilan halaman,
-          alur pengguna, endpoint API, dan uji ketahanan trafik tinggi.
-        </p>
+      <section class="slide active" aria-label="Slide 1 Ringkasan Kualitas">
+        <div class="slide-inner">
+          <div class="slide-header">
+            <div class="slide-header-main">
+              <div class="slide-kicker">Slide 1 dari 6 • Ringkasan Kualitas</div>
+              <h1>Evaluasi Kualitas Aplikasi {_esc(site_name)}</h1>
+              <p class="slide-lead">
+                Pengujian menyeluruh terhadap <code>{_esc(report.target_url)}</code> mencakup tampilan halaman,
+                alur pengguna, endpoint API, dan uji ketahanan trafik tinggi.
+              </p>
+            </div>
+            <div class="verdict-box {verdict_cls}">
+              <span class="verdict-label">Kesimpulan Rilis</span>
+              <span class="verdict-value">{verdict_title}</span>
+            </div>
+          </div>
 
-        <div style="margin-bottom: 24px;">
-          <span class="badge {verdict_cls}" style="font-size:13.5px; padding:7px 14px;">KESIMPULAN: {verdict_title}</span>
-        </div>
-
-        <div class="kpi-grid">
-          <div class="kpi-card">
-            <div class="k-title">Kesiapan Halaman Inti</div>
-            <div class="k-num" style="color:var(--accent);">{pages_ok} / {total_pages}</div>
-            <div class="k-desc">Halaman inti tampil bersih tanpa error; {pages_issue} halaman punya catatan tampilan.</div>
-          </div>
-          <div class="kpi-card">
-            <div class="k-title">Hasil Pengujian Fungsional</div>
-            <div class="k-num" style="color:var(--pass);">{pass_pct:.0f}%</div>
-            <div class="k-desc">{pass_tcs} Lulus &amp; {fail_tcs} Gagal dari {executed_tcs} uji aktif ({pending_tcs} menunggu).</div>
-          </div>
-          <div class="kpi-card">
-            <div class="k-title">Temuan Bug</div>
-            <div class="k-num" style="color:{'var(--fail)' if total_bugs else 'var(--pass)'};">{total_bugs}</div>
-            <div class="k-desc">{high_bugs} Prioritas Tinggi &amp; {med_bugs} Prioritas Menengah.</div>
-          </div>
-          <div class="kpi-card">
-            <div class="k-title">Daya Tahan Trafik Tinggi</div>
-            <div class="k-num" style="color:{'var(--fail)' if perf_fail_routes else 'var(--pass)'};">{perf_pass_routes} / {len(perf.routes) if perf else 0}</div>
-            <div class="k-desc">{f'Rute cepat di {perf.vus:,} VUs ({perf.error_rate*100:.1f}% error).' if perf else 'Uji beban k6 belum dijalankan.'}</div>
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="k-title">Kesiapan Halaman Inti</div>
+              <div class="k-num" style="color:var(--accent);">{pages_ok} / {total_pages}</div>
+              <div class="k-desc">Halaman inti tampil bersih tanpa error; {pages_issue} halaman punya catatan tampilan.</div>
+            </div>
+            <div class="kpi-card">
+              <div class="k-title">Hasil Pengujian Fungsional</div>
+              <div class="k-num" style="color:var(--pass);">{pass_pct:.0f}%</div>
+              <div class="k-desc">{pass_tcs} Lulus &amp; {fail_tcs} Gagal dari {executed_tcs} uji aktif ({pending_tcs} menunggu).</div>
+            </div>
+            <div class="kpi-card">
+              <div class="k-title">Temuan Bug</div>
+              <div class="k-num" style="color:{'var(--fail)' if total_bugs else 'var(--pass)'};">{total_bugs}</div>
+              <div class="k-desc">{high_bugs} Prioritas Tinggi &amp; {med_bugs} Prioritas Menengah.</div>
+            </div>
+            <div class="kpi-card">
+              <div class="k-title">Daya Tahan Trafik Tinggi</div>
+              <div class="k-num" style="color:{'var(--fail)' if perf_fail_routes else 'var(--pass)'};">{perf_pass_routes} / {len(perf.routes) if perf else 0}</div>
+              <div class="k-desc">{f'Rute cepat di {perf.vus:,} VUs ({perf.error_rate*100:.1f}% error).' if perf else 'Uji beban k6 belum dijalankan.'}</div>
+            </div>
           </div>
         </div>
       </section>
 
       <!-- Slide 2 -->
-      <section class="slide">
-        <div class="slide-kicker">Slide 2 dari 6 • Apa yang Berjalan Baik</div>
-        <h2>Fondasi Fitur Utama Berfungsi &amp; Responsif</h2>
-        <p class="slide-lead">
-          Beberapa aspek penting aplikasi sudah menunjukkan kestabilan yang baik bagi pengguna.
-        </p>
+      <section class="slide" aria-label="Slide 2 Apa yang Berjalan Baik">
+        <div class="slide-inner">
+          <div class="slide-header">
+            <div class="slide-header-main">
+              <div class="slide-kicker">Slide 2 dari 6 • Apa yang Berjalan Baik</div>
+              <h2>Fondasi Fitur Utama Berfungsi &amp; Responsif</h2>
+              <p class="slide-lead">
+                Beberapa aspek penting aplikasi sudah menunjukkan kestabilan yang baik bagi pengguna.
+              </p>
+            </div>
+          </div>
 
-        <div class="story-grid-3">
-          <div class="story-card">
-            <div style="margin-bottom:12px;">{_badge('Stabil' if mobile_overflows == 0 else 'Perlu Perhatian')}</div>
-            <h3>Tampilan Mobile Rapi</h3>
-            <p>{'Seluruh halaman yang dipindai tampil proporsional di layar ponsel tanpa elemen terpotong.' if mobile_overflows == 0 else f'{mobile_overflows} halaman terdeteksi melebar pada layar ponsel.'}</p>
-            <div class="tech-chip">Teknis: {mobile_overflows} mobile overflow pada viewport 375×812</div>
+          <div class="story-grid-3">
+            <div class="story-card">
+              <div class="card-meta">{_badge('Stabil' if mobile_overflows == 0 else 'Perlu Perhatian')}</div>
+              <h3>Tampilan Mobile Rapi</h3>
+              <p>{'Seluruh halaman yang dipindai tampil proporsional di layar ponsel tanpa elemen terpotong.' if mobile_overflows == 0 else f'{mobile_overflows} halaman terdeteksi melebar pada layar ponsel.'}</p>
+              <div class="tech-chip">Teknis: {mobile_overflows} mobile overflow pada viewport 375×812</div>
+            </div>
+            <div class="story-card">
+              <div class="card-meta">{_badge('Stabil')}</div>
+              <h3>Rute Ringan Merespons Cepat</h3>
+              <p>{f'{perf_pass_routes} rute tetap merespons cepat di bawah 1 detik meski menerima beban tinggi.' if perf else f'{pass_tcs} skenario fungsional lulus sesuai ekspektasi.'}</p>
+              <div class="tech-chip">{f'Teknis: {perf_pass_routes}/{len(perf.routes)} rute Pass threshold < 2.000 ms' if perf else f'Teknis: {pass_tcs} Pass dari {executed_tcs} dieksekusi'}</div>
+            </div>
+            <div class="story-card">
+              <div class="card-meta">{_badge('Stabil')}</div>
+              <h3>Zero Server Crash</h3>
+              <p>{f'Dari {perf.total_requests:,} permintaan saat uji beban, error rate {perf.error_rate*100:.2f}% (server tetap merespons tanpa 5xx).' if perf else 'Tidak ditemukan error server fatal selama pemindaian.'}</p>
+              <div class="tech-chip">{f'Teknis: {perf.requests_per_second:.1f} RPS • {perf.failed_requests} failed requests' if perf else 'Teknis: 0 network error >= 500'}</div>
+            </div>
           </div>
-          <div class="story-card">
-            <div style="margin-bottom:12px;">{_badge('Stabil')}</div>
-            <h3>Rute Ringan Merespons Cepat</h3>
-            <p>{f'{perf_pass_routes} rute tetap merespons cepat di bawah 1 detik meski menerima beban tinggi.' if perf else f'{pass_tcs} skenario fungsional lulus sesuai ekspektasi.'}</p>
-            <div class="tech-chip">{f'Teknis: {perf_pass_routes}/{len(perf.routes)} rute Pass threshold < 2.000 ms' if perf else f'Teknis: {pass_tcs} Pass dari {executed_tcs} dieksekusi'}</div>
-          </div>
-          <div class="story-card">
-            <div style="margin-bottom:12px;">{_badge('Stabil')}</div>
-            <h3>Zero Server Crash</h3>
-            <p>{f'Dari {perf.total_requests:,} permintaan saat uji beban, error rate {perf.error_rate*100:.2f}% (server tetap merespons tanpa 5xx).' if perf else 'Tidak ditemukan error server fatal selama pemindaian.'}</p>
-            <div class="tech-chip">{f'Teknis: {perf.requests_per_second:.1f} RPS • {perf.failed_requests} failed requests' if perf else 'Teknis: 0 network error >= 500'}</div>
+
+          <div class="slide-actions">
+            <button type="button" class="link-appendix" onclick="openDetailTab('pages')">Lihat rincian halaman di Lampiran</button>
           </div>
         </div>
-
-        <button type="button" class="link-appendix" onclick="openDetailTab('pages')">Lihat rincian halaman di Lampiran →</button>
       </section>
 
       <!-- Slide 3 -->
-      <section class="slide">
-        <div class="slide-kicker">Slide 3 dari 6 • Temuan Utama (Bug)</div>
-        <h2>{total_bugs} Temuan Fungsional &amp; Tampilan yang Perlu Ditangani</h2>
-        <p class="slide-lead">
-          Ringkasan kendala dalam bahasa umum beserta catatan teknis untuk tindak lanjut tim.
-        </p>
+      <section class="slide" aria-label="Slide 3 Temuan Utama">
+        <div class="slide-inner">
+          <div class="slide-header">
+            <div class="slide-header-main">
+              <div class="slide-kicker">Slide 3 dari 6 • Temuan Utama (Bug)</div>
+              <h2>{total_bugs} Temuan Fungsional &amp; Tampilan yang Perlu Ditangani</h2>
+              <p class="slide-lead">
+                Ringkasan kendala dalam bahasa umum beserta catatan teknis untuk tindak lanjut tim.
+              </p>
+            </div>
+          </div>
 
-        <div class="story-grid-3">
-          {''.join(slide_bug_cards)}
+          <div class="{slide_bug_grid_cls}">
+            {''.join(slide_bug_cards)}
+          </div>
+
+          <div class="slide-actions">
+            <button type="button" class="link-appendix" onclick="openDetailTab('bugs')">Lihat detail &amp; screenshot bug di Lampiran</button>
+          </div>
         </div>
-
-        <button type="button" class="link-appendix" onclick="openDetailTab('bugs')">Lihat detail &amp; screenshot bug di Lampiran →</button>
       </section>
 
       <!-- Slide 4 -->
-      <section class="slide">
-        <div class="slide-kicker">Slide 4 dari 6 • Cakupan Pemeriksaan &amp; Log</div>
-        <h2>Cakupan Pemindaian: {total_pages} Halaman Sukses, {log_info['total_failed']} Terhenti</h2>
-        <p class="slide-lead">
-          Ringkasan eksekusi log terbaru (<code>{_esc(latest_log_path.name if latest_log_path else 'belum ada log')}</code>) dan sisa skenario yang belum dijalankan.
-        </p>
-
-        <div class="story-grid-2">
-          <div class="story-card">
-            <h3>Catatan Navigasi Otomatis</h3>
-            <p style="margin-bottom:14px;">
-              {f"Saat membuka {len(log_info['context_destroyed'])} halaman yang langsung mengalihkan pengguna di browser, pemindaian otomatis terputus pada {len(log_info['nav_interrupted'])} halaman berikutnya." if log_info['total_failed'] else "Seluruh halaman yang ditargetkan berhasil dipindai tanpa gangguan navigasi."}
-            </p>
-            <div class="tech-chip">Teknis: {len(log_info['context_destroyed'])}× context destroyed • {len(log_info['nav_interrupted'])}× navigation interrupted</div>
+      <section class="slide" aria-label="Slide 4 Cakupan Pemeriksaan">
+        <div class="slide-inner">
+          <div class="slide-header">
+            <div class="slide-header-main">
+              <div class="slide-kicker">Slide 4 dari 6 • Cakupan Pemeriksaan &amp; Log</div>
+              <h2>Cakupan Pemindaian: {total_pages} Halaman Sukses, {log_info['total_failed']} Terhenti</h2>
+              <p class="slide-lead">
+                Ringkasan eksekusi log terbaru (<code>{_esc(latest_log_path.name if latest_log_path else 'belum ada log')}</code>) dan sisa skenario yang belum dijalankan.
+              </p>
+            </div>
           </div>
-          <div class="story-card">
-            <h3>Sisa Skenario Pengujian</h3>
-            <p style="margin-bottom:14px;">
-              Terdapat <strong>{pending_tcs} skenario</strong> yang masih menunggu eksekusi manual/lanjutan (termasuk uji keamanan XSS, validasi panjang input, dan form halaman).
-            </p>
-            <div class="tech-chip">Total Matrix: {pass_tcs} Pass • {fail_tcs} Fail • {pending_tcs} Pending</div>
+
+          <div class="story-grid-2">
+            <div class="story-card">
+              <h3>Catatan Navigasi Otomatis</h3>
+              <p>
+                {f"Saat membuka {len(log_info['context_destroyed'])} halaman yang langsung mengalihkan pengguna di browser, pemindaian otomatis terputus pada {len(log_info['nav_interrupted'])} halaman berikutnya." if log_info['total_failed'] else "Seluruh halaman yang ditargetkan berhasil dipindai tanpa gangguan navigasi."}
+              </p>
+              <div class="tech-chip">Teknis: {len(log_info['context_destroyed'])}× context destroyed • {len(log_info['nav_interrupted'])}× navigation interrupted</div>
+            </div>
+            <div class="story-card">
+              <h3>Sisa Skenario Pengujian</h3>
+              <p>
+                Terdapat <strong>{pending_tcs} skenario</strong> yang masih menunggu eksekusi manual/lanjutan (termasuk uji keamanan XSS, validasi panjang input, dan form halaman).
+              </p>
+              <div class="tech-chip">Total Matrix: {pass_tcs} Pass • {fail_tcs} Fail • {pending_tcs} Pending</div>
+            </div>
+          </div>
+
+          <div class="slide-actions">
+            <button type="button" class="link-appendix" onclick="openDetailTab('pages')">Lihat daftar URL &amp; raw log di Lampiran</button>
           </div>
         </div>
-
-        <button type="button" class="link-appendix" onclick="openDetailTab('pages')">Lihat daftar URL &amp; raw log di Lampiran →</button>
       </section>
 
       <!-- Slide 5 -->
-      <section class="slide">
-        <div class="slide-kicker">Slide 5 dari 6 • Uji Ketahanan Trafik Tinggi (k6)</div>
-        <h2>Performa Halaman pada Trafik Tinggi</h2>
-        <p class="slide-lead">{perf_slide_lead}</p>
-
-        <div class="story-card">
-          <div style="margin-bottom:18px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">
-            <strong>Waktu Tunggu 95% Pengguna (P95) per Endpoint</strong>
-            <span class="muted" style="font-size:13.5px;">Batas ideal: &lt; 2 detik</span>
+      <section class="slide" aria-label="Slide 5 Performa k6">
+        <div class="slide-inner">
+          <div class="slide-header">
+            <div class="slide-header-main">
+              <div class="slide-kicker">Slide 5 dari 6 • Uji Ketahanan Trafik Tinggi (k6)</div>
+              <h2>Performa Halaman pada Trafik Tinggi</h2>
+              <p class="slide-lead">{perf_slide_lead}</p>
+            </div>
           </div>
-          {slide_perf_bars}
-          {f'<div class="tech-chip" style="margin-top:14px;">Teknis: {perf.bottleneck_summary}</div>' if perf and perf.bottleneck_summary else ''}
-        </div>
 
-        <button type="button" class="link-appendix" onclick="openDetailTab('perf')">Lihat tabel metrik lengkap k6 di Lampiran →</button>
+          <div class="story-card">
+            <div style="margin-bottom:18px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+              <strong>Waktu Tunggu 95% Pengguna (P95) per Endpoint</strong>
+              <span class="muted" style="font-size:13.5px;">Batas ideal: &lt; 2 detik</span>
+            </div>
+            {slide_perf_bars}
+            {f'<div class="tech-chip" style="margin-top:16px;">Teknis: {perf.bottleneck_summary}</div>' if perf and perf.bottleneck_summary else ''}
+          </div>
+
+          <div class="slide-actions">
+            <button type="button" class="link-appendix" onclick="openDetailTab('perf')">Lihat tabel metrik lengkap k6 di Lampiran</button>
+          </div>
+        </div>
       </section>
 
       <!-- Slide 6 -->
-      <section class="slide">
-        <div class="slide-kicker">Slide 6 dari 6 • Langkah Selanjutnya</div>
-        <h2>Prioritas Tindak Lanjut Sebelum Rilis Penuh</h2>
-        <p class="slide-lead">
-          Pembagian fokus perbaikan untuk Backend, Frontend, dan Tim QA sebelum sign-off rilis.
-        </p>
+      <section class="slide" aria-label="Slide 6 Langkah Selanjutnya">
+        <div class="slide-inner">
+          <div class="slide-header">
+            <div class="slide-header-main">
+              <div class="slide-kicker">Slide 6 dari 6 • Langkah Selanjutnya</div>
+              <h2>Prioritas Tindak Lanjut Sebelum Rilis Penuh</h2>
+              <p class="slide-lead">
+                Pembagian fokus perbaikan untuk Backend, Frontend, dan Tim QA sebelum sign-off rilis.
+              </p>
+            </div>
+          </div>
 
-        <div class="story-grid-3">
-          <div class="story-card" style="border-top: 3px solid var(--fail);">
-            <div style="margin-bottom:12px;">{_badge('Prioritas 1 • Backend')}</div>
-            <h3>Percepat Respon Server</h3>
-            <p>Terapkan caching pada rute dengan TTFB tinggi dan audit query database berat agar waktu muat P95 turun ke bawah 2 detik.</p>
+          <div class="story-grid-3">
+            <div class="story-card" style="border-top: 3px solid var(--fail);">
+              <div class="card-meta">{_badge('Prioritas 1 • Backend')}</div>
+              <h3>Percepat Respon Server</h3>
+              <p>Terapkan caching pada rute dengan TTFB tinggi dan audit query database berat agar waktu muat P95 turun ke bawah 2 detik.</p>
+            </div>
+            <div class="story-card" style="border-top: 3px solid var(--warn);">
+              <div class="card-meta">{_badge('Prioritas 2 • Frontend')}</div>
+              <h3>Rapikan Render &amp; Console</h3>
+              <p>Perbaiki ketidaksinkronan render SSR dan tangani panggilan API latar belakang bagi pengunjung Guest agar konsol bersih dari error.</p>
+            </div>
+            <div class="story-card" style="border-top: 3px solid var(--accent);">
+              <div class="card-meta">{_badge('Prioritas 3 • Tim QA')}</div>
+              <h3>Verifikasi Ulang &amp; Uji Keamanan</h3>
+              <p>Validasi ulang endpoint auth sebagai Guest, eksekusi skenario Pending (keamanan &amp; BVA), lalu lakukan uji beban ulang.</p>
+            </div>
           </div>
-          <div class="story-card" style="border-top: 3px solid var(--warn);">
-            <div style="margin-bottom:12px;">{_badge('Prioritas 2 • Frontend')}</div>
-            <h3>Rapikan Render &amp; Console</h3>
-            <p>Perbaiki ketidaksinkronan render SSR dan tangani panggilan API latar belakang bagi pengunjung Guest agar konsol bersih dari error.</p>
-          </div>
-          <div class="story-card" style="border-top: 3px solid var(--accent);">
-            <div style="margin-bottom:12px;">{_badge('Prioritas 3 • Tim QA')}</div>
-            <h3>Verifikasi Ulang &amp; Uji Keamanan</h3>
-            <p>Validasi ulang endpoint auth sebagai Guest, eksekusi skenario Pending (keamanan &amp; BVA), lalu lakukan uji beban ulang.</p>
+
+          <div class="slide-actions">
+            <button type="button" class="link-appendix" onclick="openDetailTab('testcases')">Buka seluruh {total_tcs} Test Cases di Lampiran</button>
           </div>
         </div>
-
-        <button type="button" class="link-appendix" onclick="openDetailTab('testcases')">Buka seluruh {total_tcs} Test Cases di Lampiran →</button>
       </section>
     </div>
 
     <footer class="deck-footer">
-      <div style="display:flex; gap:10px;">
+      <div class="deck-nav">
         <button type="button" class="btn-ghost" id="btn-prev" onclick="moveSlide(-1)">← Sebelumnya</button>
         <button type="button" class="btn-ghost" id="btn-next" onclick="moveSlide(1)">Berikutnya →</button>
       </div>
-      <div class="dots" id="slide-dots"></div>
-      <div class="muted" id="slide-counter" style="font-size:13px;">Slide 1 / 6 • Gunakan tombol ← / →</div>
+      <div class="dots" id="slide-dots" role="tablist" aria-label="Navigasi slide"></div>
+      <div class="deck-meta" id="slide-counter">Slide 1 / 6 • Gunakan tombol ← / →</div>
     </footer>
   </div>
 
@@ -1023,8 +1182,11 @@ def build_html_report(
     const lbStage = document.getElementById('lb-stage');
 
     slides.forEach((_, i) => {{
-      const d = document.createElement('span');
+      const d = document.createElement('button');
+      d.type = 'button';
       d.className = 'dot' + (i === 0 ? ' active' : '');
+      d.setAttribute('aria-label', `Slide ${{i + 1}}`);
+      d.setAttribute('aria-selected', i === 0 ? 'true' : 'false');
       d.onclick = () => goSlide(i);
       dotsBox.appendChild(d);
     }});
@@ -1033,8 +1195,11 @@ def build_html_report(
       currentMode = mode;
       document.getElementById('view-presentation').style.display = mode === 'presentation' ? 'flex' : 'none';
       document.getElementById('view-detail').style.display = mode === 'detail' ? 'block' : 'none';
-      document.getElementById('mode-pres').classList.toggle('active', mode === 'presentation');
-      document.getElementById('mode-detail').classList.toggle('active', mode === 'detail');
+      const isPres = mode === 'presentation';
+      document.getElementById('mode-pres').classList.toggle('active', isPres);
+      document.getElementById('mode-pres').setAttribute('aria-selected', isPres ? 'true' : 'false');
+      document.getElementById('mode-detail').classList.toggle('active', !isPres);
+      document.getElementById('mode-detail').setAttribute('aria-selected', !isPres ? 'true' : 'false');
       window.scrollTo({{ top: 0, behavior: 'instant' }});
     }}
 
@@ -1052,7 +1217,11 @@ def build_html_report(
       if (idx < 0 || idx >= slides.length) return;
       currentSlide = idx;
       slides.forEach((s, i) => s.classList.toggle('active', i === currentSlide));
-      Array.from(dotsBox.children).forEach((d, i) => d.classList.toggle('active', i === currentSlide));
+      Array.from(dotsBox.children).forEach((d, i) => {{
+        const active = i === currentSlide;
+        d.classList.toggle('active', active);
+        d.setAttribute('aria-selected', active ? 'true' : 'false');
+      }});
       document.getElementById('btn-prev').disabled = currentSlide === 0;
       document.getElementById('btn-next').disabled = currentSlide === slides.length - 1;
       document.getElementById('slide-counter').textContent = `Slide ${{currentSlide + 1}} / ${{slides.length}} • Gunakan tombol ← / →`;

@@ -1,0 +1,1914 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#fcfcfc" />
+  <title>QA TUI Orchestrator - Panduan Operasional &amp; Setup Siap Pakai</title>
+
+  <style>
+    :root {
+      /* 60-30-10 Architectural Editorial Palette (Light Default) */
+      --color-canvas: #fcfcfc;
+      --color-surface: #ffffff;
+      --color-surface-soft: #f3f4f6;
+      --color-ink: #0a0a0a;
+      --color-ink-secondary: #26262a;
+      --color-muted: #525256;
+      --color-subtle: #6b7280;
+      --color-border: #dcdde1;
+      --color-border-strong: #c5c7cd;
+
+      /* 10% Focal Accent (Deep Cobalt) */
+      --color-accent: #1d4ed8;
+      --color-accent-hover: #1e40af;
+      --color-accent-soft: #eff6ff;
+      --color-accent-border: #bfdbfe;
+      --color-accent-ink: #ffffff;
+
+      /* Semantic Status */
+      --color-pass: #047857;
+      --color-pass-bg: #ecfdf5;
+
+      /* Code Surface */
+      --color-code-bg: #111318;
+      --color-code-head: #1b1f27;
+      --color-code-text: #f3f4f6;
+      --color-code-muted: #a1a1aa;
+      --color-code-border: #2a303c;
+
+      /* Typography */
+      --font-display: 'Poppins', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --font-serif: 'Instrument Serif', Georgia, serif;
+      --font-mono: 'JetBrains Mono', Consolas, 'SFMono-Regular', Menlo, monospace;
+
+      /* Strict 8pt Spacing Scale */
+      --space-1: 8px;
+      --space-2: 16px;
+      --space-3: 24px;
+      --space-4: 32px;
+      --space-6: 48px;
+      --space-8: 64px;
+
+      /* Radii Family */
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+      --radius-full: 9999px;
+
+      --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    body.dark {
+      --color-canvas: #0d1015;
+      --color-surface: #151921;
+      --color-surface-soft: #1d232e;
+      --color-ink: #f5f5f7;
+      --color-ink-secondary: #d4d4d8;
+      --color-muted: #a1a1aa;
+      --color-subtle: #94a3b8;
+      --color-border: #262c38;
+      --color-border-strong: #3a4252;
+
+      --color-accent: #60a5fa;
+      --color-accent-hover: #93c5fd;
+      --color-accent-soft: #172554;
+      --color-accent-border: #1e3a8a;
+      --color-accent-ink: #0a0a0a;
+
+      --color-pass: #34d399;
+      --color-pass-bg: #083328;
+
+      --color-code-bg: #090c11;
+      --color-code-head: #151921;
+      --color-code-border: #262c38;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      font-size: 16px;
+      line-height: 1.68;
+      color: var(--color-ink);
+      background: var(--color-canvas);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow-x: clip;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button, a[href], summary, label[for], input[type="checkbox"], [role="tab"] {
+      cursor: pointer;
+    }
+    button:disabled {
+      cursor: not-allowed;
+      opacity: 0.45;
+    }
+    :focus-visible {
+      outline: 2px solid var(--color-accent);
+      outline-offset: 2px;
+    }
+
+    .skip-link {
+      position: absolute;
+      top: -100px;
+      left: 16px;
+      background: var(--color-accent);
+      color: var(--color-accent-ink);
+      padding: 10px 18px;
+      border-radius: var(--radius-full);
+      font-size: 13px;
+      font-weight: 700;
+      text-decoration: none;
+      z-index: 200;
+    }
+    .skip-link:focus { top: 16px; }
+
+    code, pre, kbd {
+      font-family: var(--font-mono);
+    }
+    code {
+      font-size: 0.86em;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: var(--color-surface-soft);
+      color: var(--color-ink);
+      border: 1px solid var(--color-border);
+      overflow-wrap: anywhere;
+    }
+
+    /* Floating Centered Pill Navigation */
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      padding: 12px var(--space-3);
+      background: var(--color-canvas);
+      border-bottom: 1px solid var(--color-border);
+    }
+    .site-header-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: flex;
+      justify-content: center;
+    }
+    .floating-nav-pill {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-2);
+      padding: 6px 8px 6px 12px;
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-full);
+    }
+    .brand-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--color-ink);
+      flex-shrink: 0;
+    }
+    .brand-mark {
+      width: 32px;
+      height: 32px;
+      border-radius: var(--radius-sm);
+      background: var(--color-ink);
+      color: var(--color-surface);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-display);
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+    .brand-name {
+      font-family: var(--font-display);
+      font-size: 14.5px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    /* Segmented Mode Switcher */
+    .mode-switcher {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px;
+      background: var(--color-surface-soft);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-full);
+    }
+    .mode-tab {
+      min-height: 36px;
+      padding: 6px 16px;
+      border-radius: var(--radius-full);
+      border: none;
+      background: transparent;
+      color: var(--color-muted);
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      transition: background-color 0.18s var(--ease-out), color 0.18s var(--ease-out);
+    }
+    .mode-tab:hover {
+      color: var(--color-ink);
+    }
+    .mode-tab.active {
+      background: var(--color-surface);
+      color: var(--color-ink);
+      border: 1px solid var(--color-border);
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .nav-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 40px;
+      padding: 6px 14px;
+      border-radius: var(--radius-full);
+      background: var(--color-surface-soft);
+      border: 1px solid var(--color-border);
+      color: var(--color-ink);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 600;
+      transition: border-color 0.18s var(--ease-out), color 0.18s var(--ease-out);
+    }
+    .nav-btn:hover {
+      border-color: var(--color-accent);
+      color: var(--color-accent);
+    }
+    .kbd-hint {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--color-muted);
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+    }
+
+    /* Mobile Mode Bar (< 920px) */
+    .mobile-mode-bar {
+      display: none;
+      gap: 8px;
+      padding: 8px var(--space-2);
+      background: var(--color-surface);
+      border-bottom: 1px solid var(--color-border);
+      overflow-x: auto;
+    }
+    .mobile-mode-bar .mode-tab {
+      min-height: 44px;
+      flex-shrink: 0;
+    }
+
+    /* Main Centered Architectural Stage */
+    .stage {
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: var(--space-6) var(--space-4) var(--space-8);
+      flex: 1;
+    }
+    .view-panel {
+      display: none;
+    }
+    .view-panel.active {
+      display: block;
+    }
+
+    /* Editorial Hero */
+    .hero-block {
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-lg);
+      padding: var(--space-6);
+      margin-bottom: var(--space-6);
+    }
+    .hero-title {
+      font-family: var(--font-display);
+      font-size: clamp(34px, 4.8vw, 52px);
+      font-weight: 800;
+      line-height: 1.06;
+      letter-spacing: -0.03em;
+      color: var(--color-ink);
+      margin-bottom: var(--space-1);
+    }
+    .hero-sub-serif {
+      font-family: var(--font-serif);
+      font-style: italic;
+      font-size: clamp(22px, 3vw, 30px);
+      line-height: 1.25;
+      color: var(--color-accent);
+      margin-bottom: var(--space-2);
+    }
+    .hero-lead {
+      font-size: 16px;
+      line-height: 1.68;
+      color: var(--color-muted);
+      max-width: 60ch;
+      margin-bottom: var(--space-4);
+    }
+    .hero-ctas {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-2);
+      margin-bottom: var(--space-4);
+    }
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: 12px 24px;
+      border-radius: var(--radius-sm);
+      background: var(--color-ink);
+      color: var(--color-surface);
+      border: 1px solid var(--color-ink);
+      font-family: var(--font-sans);
+      font-size: 14.5px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: background-color 0.18s var(--ease-out), border-color 0.18s var(--ease-out);
+    }
+    .btn-primary:hover {
+      background: var(--color-accent);
+      border-color: var(--color-accent);
+      color: var(--color-accent-ink);
+    }
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: 12px 20px;
+      border-radius: var(--radius-sm);
+      background: var(--color-surface);
+      color: var(--color-ink);
+      border: 1px solid var(--color-border-strong);
+      font-family: var(--font-sans);
+      font-size: 14.5px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: border-color 0.18s var(--ease-out), color 0.18s var(--ease-out);
+    }
+    .btn-secondary:hover {
+      border-color: var(--color-accent);
+      color: var(--color-accent);
+    }
+
+    /* 4-Column Real Metadata Strip */
+    .meta-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: var(--space-3);
+      padding-top: var(--space-3);
+      border-top: 1px solid var(--color-border);
+    }
+    .meta-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--color-subtle);
+      margin-bottom: 4px;
+    }
+    .meta-value {
+      font-family: var(--font-display);
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--color-ink);
+    }
+
+    /* Section Headings */
+    .section-block {
+      margin-bottom: var(--space-8);
+    }
+    .section-block:last-child {
+      margin-bottom: 0;
+    }
+    .section-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      flex-wrap: wrap;
+      gap: var(--space-2);
+      margin-bottom: var(--space-3);
+    }
+    h2 {
+      font-family: var(--font-display);
+      font-size: clamp(22px, 2.8vw, 28px);
+      font-weight: 700;
+      line-height: 1.2;
+      letter-spacing: -0.02em;
+      color: var(--color-ink);
+    }
+    h3 {
+      font-family: var(--font-display);
+      font-size: 17px;
+      font-weight: 700;
+      line-height: 1.3;
+      color: var(--color-ink);
+      margin-bottom: var(--space-1);
+    }
+    .section-desc {
+      font-size: 15.5px;
+      color: var(--color-muted);
+      max-width: 60ch;
+      margin-top: 6px;
+    }
+
+    /* Setup Progress Bar */
+    .progress-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: var(--radius-full);
+      background: var(--color-surface-soft);
+      border: 1px solid var(--color-border);
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--color-ink);
+    }
+    .progress-pill.done {
+      background: var(--color-pass-bg);
+      color: var(--color-pass);
+      border-color: var(--color-pass);
+    }
+
+    /* Stepper Cards for Setup */
+    .setup-steps {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+    }
+    .setup-step {
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-lg);
+      padding: var(--space-4);
+    }
+    .setup-step-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: var(--space-2);
+      margin-bottom: var(--space-2);
+    }
+    .step-title-row {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+    }
+    .step-index {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--color-accent);
+    }
+    .check-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 44px;
+      padding: 6px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--color-surface-soft);
+      border: 1px solid var(--color-border);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--color-ink);
+      flex-shrink: 0;
+    }
+    .check-label input {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--color-accent);
+    }
+    .step-note {
+      font-size: 14.5px;
+      color: var(--color-muted);
+      max-width: 62ch;
+      margin-bottom: var(--space-2);
+    }
+
+    /* Code & Copy Block */
+    .code-card {
+      background: var(--color-code-bg);
+      border: 1px solid var(--color-code-border);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      min-width: 0;
+    }
+    .code-card + .code-card {
+      margin-top: var(--space-2);
+    }
+    .code-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-2);
+      padding: 8px 16px;
+      background: var(--color-code-head);
+      border-bottom: 1px solid var(--color-code-border);
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--color-code-muted);
+    }
+    .copy-btn {
+      min-height: 32px;
+      padding: 4px 12px;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--color-code-text);
+      border: 1px solid var(--color-code-border);
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      font-weight: 600;
+      transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+    }
+    .copy-btn:hover {
+      border-color: var(--color-accent);
+      color: #ffffff;
+      background: rgba(96, 165, 250, 0.14);
+    }
+    .code-card pre {
+      padding: 16px;
+      font-size: 13.5px;
+      line-height: 1.6;
+      color: var(--color-code-text);
+      overflow-x: auto;
+    }
+
+    /* OS Switcher inside Setup */
+    .os-tabs {
+      display: inline-flex;
+      gap: 4px;
+      padding: 4px;
+      background: var(--color-surface-soft);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-sm);
+      margin-bottom: var(--space-2);
+    }
+    .os-tab {
+      min-height: 36px;
+      padding: 6px 14px;
+      border-radius: 6px;
+      border: none;
+      background: transparent;
+      color: var(--color-muted);
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .os-tab.active {
+      background: var(--color-surface);
+      color: var(--color-ink);
+      border: 1px solid var(--color-border);
+    }
+    .os-panel { display: none; }
+    .os-panel.active { display: block; }
+
+    /* Examples: Copyable Form Fill Tables */
+    .example-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-4);
+    }
+    .example-card {
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-lg);
+      padding: var(--space-4);
+      min-width: 0;
+    }
+    .example-card-full {
+      grid-column: 1 / -1;
+    }
+    .field-table-wrap {
+      overflow-x: auto;
+      margin-top: var(--space-2);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-md);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+    th {
+      text-align: left;
+      padding: 12px 16px;
+      background: var(--color-surface-soft);
+      border-bottom: 1px solid var(--color-border);
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--color-muted);
+    }
+    td {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--color-border);
+      color: var(--color-ink-secondary);
+      vertical-align: middle;
+    }
+    tr:last-child td {
+      border-bottom: none;
+    }
+    .inline-copy-btn {
+      min-height: 32px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      background: var(--color-surface-soft);
+      border: 1px solid var(--color-border);
+      color: var(--color-ink);
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      transition: border-color 0.15s ease, color 0.15s ease;
+    }
+    .inline-copy-btn:hover {
+      border-color: var(--color-accent);
+      color: var(--color-accent);
+    }
+
+    /* 6-Button Hub Grid */
+    .hub-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-3);
+    }
+    .hub-card {
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-lg);
+      padding: var(--space-4);
+      min-width: 0;
+    }
+    .hub-card-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: var(--space-1);
+    }
+    .hub-num {
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--color-accent);
+    }
+    .hub-list {
+      list-style: none;
+      margin-top: var(--space-2);
+      border-top: 1px solid var(--color-border);
+    }
+    .hub-list li {
+      padding: 12px 0;
+      border-bottom: 1px solid var(--color-border);
+      font-size: 14px;
+      color: var(--color-muted);
+    }
+    .hub-list li:last-child {
+      border-bottom: none;
+      padding-bottom: 0;
+    }
+    .hub-list strong {
+      display: block;
+      color: var(--color-ink);
+      font-size: 14.5px;
+      margin-bottom: 2px;
+    }
+
+    /* CLI & Reference Two-Column */
+    .ref-split {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: var(--space-4);
+    }
+    kbd {
+      display: inline-block;
+      padding: 2px 8px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--color-ink);
+      background: var(--color-surface-soft);
+      border: 1px solid var(--color-border-strong);
+      border-radius: 6px;
+    }
+
+    /* Deep Obsidian Architectural Footer */
+    .site-footer {
+      background: #0a0a0a;
+      color: #f5f5f7;
+      border-top: 1px solid #1f242c;
+      margin-top: var(--space-8);
+    }
+    .site-footer-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: var(--space-6) var(--space-4) var(--space-4);
+    }
+    .footer-top {
+      display: grid;
+      grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+      gap: var(--space-6);
+      padding-bottom: var(--space-4);
+      border-bottom: 1px solid #262c38;
+    }
+    .footer-title {
+      font-family: var(--font-display);
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: #ffffff;
+      margin-bottom: var(--space-1);
+    }
+    .footer-desc {
+      font-size: 14px;
+      color: #a1a1aa;
+      max-width: 48ch;
+      line-height: 1.65;
+    }
+    .footer-col-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #ffffff;
+      margin-bottom: 12px;
+    }
+    .footer-links {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 14px;
+      color: #d4d4d8;
+    }
+    .footer-links button {
+      background: none;
+      border: none;
+      color: #d4d4d8;
+      font-family: inherit;
+      font-size: 14px;
+      text-align: left;
+      padding: 2px 0;
+    }
+    .footer-links button:hover {
+      color: #60a5fa;
+    }
+    .footer-bottom {
+      padding-top: var(--space-3);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: var(--space-2);
+      font-size: 13px;
+      color: #a1a1aa;
+    }
+
+    /* Spotlight Search Modal (Ctrl+K) */
+    .search-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 120;
+      background: rgba(10, 10, 10, 0.56);
+      padding: 64px 16px 24px;
+      align-items: flex-start;
+      justify-content: center;
+    }
+    .search-backdrop.open {
+      display: flex;
+    }
+    .search-dialog {
+      width: 100%;
+      max-width: 640px;
+      background: var(--color-surface);
+      border: 1px solid var(--color-border-strong);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      box-shadow: 0 20px 48px rgba(0, 0, 0, 0.24);
+    }
+    .search-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--color-border);
+    }
+    .search-input {
+      flex: 1;
+      border: none;
+      background: transparent;
+      color: var(--color-ink);
+      font-family: var(--font-sans);
+      font-size: 15px;
+      outline: none;
+    }
+    .search-results {
+      max-height: 360px;
+      overflow-y: auto;
+      padding: 8px;
+    }
+    .search-item {
+      width: 100%;
+      text-align: left;
+      padding: 12px 14px;
+      border-radius: var(--radius-sm);
+      border: none;
+      background: transparent;
+      color: var(--color-ink);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .search-item:hover {
+      background: var(--color-surface-soft);
+    }
+    .search-item-title {
+      font-size: 14.5px;
+      font-weight: 700;
+    }
+    .search-item-meta {
+      font-size: 12.5px;
+      color: var(--color-muted);
+    }
+    .search-empty {
+      padding: 24px 16px;
+      text-align: center;
+      font-size: 14px;
+      color: var(--color-muted);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { transition: none !important; }
+    }
+
+    @media (max-width: 920px) {
+      .mode-switcher { display: none; }
+      .mobile-mode-bar { display: flex; }
+      .meta-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .example-grid, .hub-grid, .ref-split, .footer-top {
+        grid-template-columns: 1fr;
+      }
+      .stage { padding: var(--space-4) var(--space-3) var(--space-6); }
+      .hero-block { padding: var(--space-4); }
+    }
+
+    @media (max-width: 560px) {
+      .site-header { padding: 8px var(--space-2); }
+      .brand-name { font-size: 13.5px; }
+      .kbd-hint { display: none; }
+      .nav-btn { padding: 6px 10px; font-size: 12.5px; min-height: 44px; }
+      .stage { padding: var(--space-3) var(--space-2) var(--space-6); }
+      .hero-block, .setup-step, .example-card, .hub-card { padding: var(--space-3); }
+      .setup-step-top { flex-direction: column; }
+      .copy-btn, .inline-copy-btn { min-height: 44px; padding: 8px 12px; }
+      .hero-ctas .btn-primary, .hero-ctas .btn-secondary { width: 100%; }
+      .meta-strip { grid-template-columns: 1fr; gap: var(--space-2); }
+      .site-footer-inner { padding: var(--space-4) var(--space-2) var(--space-3); }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#mainStage">Lewati ke Konten Utama</a>
+
+  <!-- Floating Centered Pill Header -->
+  <header class="site-header">
+    <div class="site-header-inner">
+      <nav class="floating-nav-pill" aria-label="Navigasi Utama">
+        <a href="#setup" class="brand-link" data-jump="setup">
+          <span class="brand-mark" aria-hidden="true">QA</span>
+          <span class="brand-name">QA TUI Orchestrator</span>
+        </a>
+
+        <div class="mode-switcher" role="tablist" aria-label="Pilih Bagian Panduan">
+          <button type="button" class="mode-tab active" role="tab" aria-selected="true" data-view="setup">Setup &amp; Mulai</button>
+          <button type="button" class="mode-tab" role="tab" aria-selected="false" data-view="examples" tabindex="-1">Contoh Pengisian</button>
+          <button type="button" class="mode-tab" role="tab" aria-selected="false" data-view="hubs" tabindex="-1">6 Tombol TUI</button>
+          <button type="button" class="mode-tab" role="tab" aria-selected="false" data-view="reference" tabindex="-1">CLI &amp; Referensi</button>
+        </div>
+
+        <div class="header-actions">
+          <button type="button" class="nav-btn" id="searchTriggerBtn" aria-label="Cari di Panduan (Ctrl+K)">
+            <span>Cari</span>
+            <span class="kbd-hint">Ctrl+K</span>
+          </button>
+          <button type="button" class="nav-btn" id="themeToggleBtn" aria-pressed="false">
+            Mode Gelap
+          </button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Mobile Sticky Mode Bar -->
+  <div class="mobile-mode-bar" role="tablist" aria-label="Pilih Bagian Panduan Mobile">
+    <button type="button" class="mode-tab active" role="tab" aria-selected="true" data-view="setup">Setup &amp; Mulai</button>
+    <button type="button" class="mode-tab" role="tab" aria-selected="false" data-view="examples">Contoh Pengisian</button>
+    <button type="button" class="mode-tab" role="tab" aria-selected="false" data-view="hubs">6 Tombol TUI</button>
+    <button type="button" class="mode-tab" role="tab" aria-selected="false" data-view="reference">CLI &amp; Referensi</button>
+  </div>
+
+  <!-- Main Architectural Stage -->
+  <main class="stage" id="mainStage" tabindex="-1">
+
+    <!-- VIEW 1: SETUP & MULAI CEPAT -->
+    <section class="view-panel active" id="view-setup" role="tabpanel">
+      <div class="hero-block">
+        <h1 class="hero-title">QA TUI ORCHESTRATOR</h1>
+        <p class="hero-sub-serif">Satu terminal untuk Manual E2E, Smart Inspect, Regresi, &amp; Laporan QA.</p>
+        <p class="hero-lead">
+          Panduan praktis yang langsung bisa disalin: mulai dari instalasi lingkungan Python, konfigurasi file
+          <code>.env</code>, contoh pengisian form E2E dan endpoint API, hingga menghasilkan laporan Excel dan HTML
+          siap presentasi.
+        </p>
+
+        <div class="hero-ctas">
+          <a href="#langkah-setup" class="btn-primary">Mulai Setup 4 Langkah</a>
+          <button type="button" class="btn-secondary" data-jump="examples">Lihat Contoh Pengisian Form</button>
+        </div>
+
+        <div class="meta-strip">
+          <div>
+            <div class="meta-label">Stack Inti</div>
+            <div class="meta-value">Python 3.11+ · Textual · Playwright</div>
+          </div>
+          <div>
+            <div class="meta-label">Manual E2E</div>
+            <div class="meta-value">Console + 4xx/5xx + Error Banner</div>
+          </div>
+          <div>
+            <div class="meta-label">Smart Automation</div>
+            <div class="meta-value">Inspect Path -> Variabel Otomatis</div>
+          </div>
+          <div>
+            <div class="meta-label">Output Laporan</div>
+            <div class="meta-value">Excel 4+ Sheet &amp; HTML 6 Slide</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="section-block" id="langkah-setup">
+        <div class="section-head">
+          <div>
+            <h2>Setup dari Nol (Siap Copy-Paste)</h2>
+            <p class="section-desc">
+              Ikuti 4 langkah berurutan di bawah. Centang setiap langkah yang selesai, progres tersimpan otomatis di
+              browser kamu.
+            </p>
+          </div>
+          <div class="progress-pill" id="setupProgressPill">0 / 4 Selesai</div>
+        </div>
+
+        <div class="setup-steps">
+          <!-- Step 1 -->
+          <article class="setup-step">
+            <div class="setup-step-top">
+              <div class="step-title-row">
+                <span class="step-index">STEP 01</span>
+                <h3>Clone Repository &amp; Buat Virtual Environment</h3>
+              </div>
+              <label class="check-label" for="chk-step-1">
+                <input type="checkbox" id="chk-step-1" data-setup-step="1" />
+                <span>Selesai</span>
+              </label>
+            </div>
+            <p class="step-note">
+              Pilih sistem operasi kamu di bawah, lalu salin perintah untuk menyiapkan virtualenv terisolasi.
+            </p>
+
+            <div class="os-tabs" role="tablist" aria-label="Pilih OS untuk aktivasi virtualenv">
+              <button type="button" class="os-tab active" role="tab" aria-selected="true" data-os="win">Windows (PowerShell)</button>
+              <button type="button" class="os-tab" role="tab" aria-selected="false" data-os="unix">macOS / Linux</button>
+            </div>
+
+            <div class="os-panel active" id="os-win">
+              <div class="code-card">
+                <div class="code-head">
+                  <span>PowerShell</span>
+                  <button type="button" class="copy-btn" data-copy="python -m venv .venv&#10;.venv\Scripts\Activate.ps1">Salin</button>
+                </div>
+                <pre>python -m venv .venv
+.venv\Scripts\Activate.ps1</pre>
+              </div>
+            </div>
+
+            <div class="os-panel" id="os-unix">
+              <div class="code-card">
+                <div class="code-head">
+                  <span>Bash / Zsh</span>
+                  <button type="button" class="copy-btn" data-copy="python3 -m venv .venv&#10;source .venv/bin/activate">Salin</button>
+                </div>
+                <pre>python3 -m venv .venv
+source .venv/bin/activate</pre>
+              </div>
+            </div>
+          </article>
+
+          <!-- Step 2 -->
+          <article class="setup-step">
+            <div class="setup-step-top">
+              <div class="step-title-row">
+                <span class="step-index">STEP 02</span>
+                <h3>Install Dependencies &amp; Browser Chromium Playwright</h3>
+              </div>
+              <label class="check-label" for="chk-step-2">
+                <input type="checkbox" id="chk-step-2" data-setup-step="2" />
+                <span>Selesai</span>
+              </label>
+            </div>
+            <p class="step-note">
+              Memasang seluruh paket dari <code>requirements.txt</code> (Textual, Playwright, Pydantic, OpenPyXL,
+              Google GenAI, Pytest) serta binary Chromium.
+            </p>
+            <div class="code-card">
+              <div class="code-head">
+                <span>Instalasi Paket &amp; Browser</span>
+                <button type="button" class="copy-btn" data-copy="pip install -r requirements.txt&#10;playwright install chromium">Salin</button>
+              </div>
+              <pre>pip install -r requirements.txt
+playwright install chromium</pre>
+            </div>
+          </article>
+
+          <!-- Step 3 -->
+          <article class="setup-step">
+            <div class="setup-step-top">
+              <div class="step-title-row">
+                <span class="step-index">STEP 03</span>
+                <h3>Buat File <code>.env</code> (Opsional untuk AI Synthesis)</h3>
+              </div>
+              <label class="check-label" for="chk-step-3">
+                <input type="checkbox" id="chk-step-3" data-setup-step="3" />
+                <span>Selesai</span>
+              </label>
+            </div>
+            <p class="step-note">
+              Salin template di bawah ke file <code>.env</code> di root proyek. Tanpa API key pun, semua fitur Recon,
+              Manual E2E, Smart Automation, dan Export Excel/HTML tetap berjalan penuh.
+            </p>
+            <div class="code-card">
+              <div class="code-head">
+                <span>Isi File .env (sesuai .env.example)</span>
+                <button type="button" class="copy-btn" data-copy="AI_PROVIDER=auto&#10;GEMINI_API_KEY=isi_api_key_gemini_kamu&#10;GEMINI_MODEL=gemini-2.5-flash">Salin</button>
+              </div>
+              <pre># AI Provider: auto | claude | gemini
+AI_PROVIDER=auto
+
+# Opsi A: Gemini
+GEMINI_API_KEY=isi_api_key_gemini_kamu
+GEMINI_MODEL=gemini-2.5-flash
+
+# Opsi B: Claude (opsional, hapus tanda # jika memakai Claude)
+# ANTHROPIC_BASE_URL=https://api.anthropic.com/v1
+# ANTHROPIC_AUTH_TOKEN=isi_token_anthropic_kamu
+# CLAUDE_MODEL=claude-sonnet-4-20250514</pre>
+            </div>
+          </article>
+
+          <!-- Step 4 -->
+          <article class="setup-step">
+            <div class="setup-step-top">
+              <div class="step-title-row">
+                <span class="step-index">STEP 04</span>
+                <h3>Verifikasi Unit Test &amp; Jalankan TUI</h3>
+              </div>
+              <label class="check-label" for="chk-step-4">
+                <input type="checkbox" id="chk-step-4" data-setup-step="4" />
+                <span>Selesai</span>
+              </label>
+            </div>
+            <p class="step-note">
+              Pastikan semua smoke test lolos, lalu buka aplikasi TUI utama.
+            </p>
+            <div class="code-card">
+              <div class="code-head">
+                <span>Verifikasi &amp; Jalankan</span>
+                <button type="button" class="copy-btn" data-copy="python -m pytest tests/test_smoke_unit.py -q&#10;python -m src.tui.app">Salin</button>
+              </div>
+              <pre>python -m pytest tests/test_smoke_unit.py -q
+python -m src.tui.app</pre>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: CONTOH PENGISIAN & TEMPLATE SIAP PAKAI -->
+    <section class="view-panel" id="view-examples" role="tabpanel">
+      <div class="section-block">
+        <div class="section-head">
+          <div>
+            <h2>Contoh Pengisian Form di TUI</h2>
+            <p class="section-desc">
+              Tidak perlu menebak format isian. Klik tombol <strong>Salin</strong> pada nilai contoh di bawah lalu
+              tempel langsung ke modal TUI saat pengujian.
+            </p>
+          </div>
+        </div>
+
+        <div class="example-grid">
+          <!-- Example 1: Record Manual E2E -->
+          <article class="example-card example-card-full">
+            <h3>1. Contoh Pengisian: Record Manual E2E</h3>
+            <p class="step-note">
+              Buka <strong>Manual QA -&gt; Record Manual E2E</strong>. Biarkan Status di <code>Auto</code> agar tools
+              otomatis menandai <code>Fail</code> dan menyimpan screenshot error (<code>TC-xxx_err_01.png</code>)
+              dengan QA Evidence Banner bila muncul console error atau HTTP 4xx/5xx.
+            </p>
+            <div class="field-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width: 220px;">Field di Modal</th>
+                    <th>Contoh Isian Siap Pakai</th>
+                    <th style="width: 100px;">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Tipe Pengujian</strong></td>
+                    <td><code>E2E (Alur Lintas Halaman)</code> (pilih <code>Negative</code> jika sengaja uji validasi 4xx)</td>
+                    <td><span class="meta-label">Pilih</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>Tangkap HTTP 4xx</strong></td>
+                    <td><code>Centang (ON)</code> agar error 400/401/403/404/422 + response body otomatis jadi bukti bug</td>
+                    <td><span class="meta-label">Toggle</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>Status Eksekusi</strong></td>
+                    <td><code>Auto (Otomatis Fail jika ada error)</code></td>
+                    <td><span class="meta-label">Pilih</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>User Story</strong></td>
+                    <td><code>AUTH-001 - As an Admin, I want to login and create a new user</code></td>
+                    <td><button type="button" class="inline-copy-btn" data-copy="AUTH-001 - As an Admin, I want to login and create a new user">Salin</button></td>
+                  </tr>
+                  <tr>
+                    <td><strong>Feature / Module</strong></td>
+                    <td><code>User Management</code></td>
+                    <td><button type="button" class="inline-copy-btn" data-copy="User Management">Salin</button></td>
+                  </tr>
+                  <tr>
+                    <td><strong>Test Title</strong></td>
+                    <td><code>Login admin hingga tambah user baru berhasil tampil di tabel</code></td>
+                    <td><button type="button" class="inline-copy-btn" data-copy="Login admin hingga tambah user baru berhasil tampil di tabel">Salin</button></td>
+                  </tr>
+                  <tr>
+                    <td><strong>Pre Conditions</strong></td>
+                    <td><code>Akun Admin aktif dan server staging dapat diakses</code></td>
+                    <td><button type="button" class="inline-copy-btn" data-copy="Akun Admin aktif dan server staging dapat diakses">Salin</button></td>
+                  </tr>
+                  <tr>
+                    <td><strong>Expected Result</strong></td>
+                    <td><code>1. Login berhasil masuk ke /dashboard 2. User baru tersimpan tanpa error console maupun HTTP 4xx/5xx</code></td>
+                    <td><button type="button" class="inline-copy-btn" data-copy="1. Login berhasil masuk ke /dashboard&#10;2. User baru tersimpan tanpa error console maupun HTTP 4xx/5xx">Salin</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+
+          <!-- Example 2: Smart Automation Web Form -->
+          <article class="example-card">
+            <h3>2. Smart Automation: Mode Web Form</h3>
+            <p class="step-note">
+              Buka <strong>Custom Test -&gt; Smart Automation</strong> (tidak wajib Recon dulu). Ketik path lalu klik
+              <strong>Inspect Path</strong>.
+            </p>
+            <div class="field-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Field</th>
+                    <th>Contoh Isian</th>
+                    <th style="width: 84px;">Salin</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>Target URL (sidebar)</td>
+                    <td><code>https://staging.example.com</code></td>
+                    <td><button type="button" class="inline-copy-btn" data-copy="https://staging.example.com">Salin</button></td>
+                  </tr>
+                  <tr>
+                    <td>Path / Endpoint</td>
+                    <td><code>/login</code></td>
+                    <td><button type="button" class="inline-copy-btn" data-copy="/login">Salin</button></td>
+                  </tr>
+                  <tr>
+                    <td>Mode Inspeksi</td>
+                    <td><code>Auto</code> atau <code>Web UI Form</code></td>
+                    <td><span class="meta-label">Pilih</span></td>
+                  </tr>
+                  <tr>
+                    <td>Hasil Inspect</td>
+                    <td>Muncul otomatis: <code>username *</code>, <code>password *</code></td>
+                    <td><span class="meta-label">Auto</span></td>
+                  </tr>
+                  <tr>
+                    <td>Expected URL</td>
+                    <td><code>/dashboard</code></td>
+                    <td><button type="button" class="inline-copy-btn" data-copy="/dashboard">Salin</button></td>
+                  </tr>
+                  <tr>
+                    <td>Expected Text</td>
+                    <td><code>Dashboard</code></td>
+                    <td><button type="button" class="inline-copy-btn" data-copy="Dashboard">Salin</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+
+          <!-- Example 3: Smart Automation API Endpoint -->
+          <article class="example-card">
+            <h3>3. Smart Automation: Mode API Endpoint</h3>
+            <p class="step-note">
+              Tools otomatis membaca OpenAPI/Swagger atau response validasi <code>422</code> untuk memunculkan
+              variabel body.
+            </p>
+            <div class="field-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Field</th>
+                    <th>Contoh Isian</th>
+                    <th style="width: 84px;">Salin</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>Path / Endpoint</td>
+                    <td><code>/api/v1/login</code></td>
+                    <td><button type="button" class="inline-copy-btn" data-copy="/api/v1/login">Salin</button></td>
+                  </tr>
+                  <tr>
+                    <td>Mode Inspeksi</td>
+                    <td><code>API Endpoint (OpenAPI / Probe)</code></td>
+                    <td><span class="meta-label">Pilih</span></td>
+                  </tr>
+                  <tr>
+                    <td>HTTP Method</td>
+                    <td><code>POST</code> (mendukung GET/POST/PUT/PATCH/DELETE)</td>
+                    <td><span class="meta-label">Auto</span></td>
+                  </tr>
+                  <tr>
+                    <td>Hasil Inspect</td>
+                    <td>Muncul otomatis: <code>email *</code>, <code>password *</code></td>
+                    <td><span class="meta-label">Auto</span></td>
+                  </tr>
+                  <tr>
+                    <td>Expected Status</td>
+                    <td><code>200</code></td>
+                    <td><button type="button" class="inline-copy-btn" data-copy="200">Salin</button></td>
+                  </tr>
+                  <tr>
+                    <td>Expected JSON Key</td>
+                    <td><code>data.token</code></td>
+                    <td><button type="button" class="inline-copy-btn" data-copy="data.token">Salin</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+
+          <!-- Example 4: JSON Templates -->
+          <article class="example-card example-card-full">
+            <h3>4. Template JSON Siap Copy-Paste (<code>tests/data/</code>)</h3>
+            <p class="step-note">
+              Gunakan template ini untuk pengujian batch berulang lewat <code>tests/data/api_scenarios.json</code> dan
+              <code>tests/data/ui_scenarios.json</code>.
+            </p>
+
+            <div class="code-card">
+              <div class="code-head">
+                <span>tests/data/api_scenarios.json</span>
+                <button type="button" class="copy-btn" data-copy='[&#10;  {&#10;    "id": "API-001",&#10;    "name": "Login dengan kredensial valid",&#10;    "module": "Auth",&#10;    "method": "POST",&#10;    "endpoint": "/api/v1/login",&#10;    "payload": { "email": "admin@example.com", "password": "secret" },&#10;    "expected_status": 200,&#10;    "expected_json_key": "data.token"&#10;  },&#10;  {&#10;    "id": "API-002",&#10;    "name": "Ambil daftar user",&#10;    "module": "Users",&#10;    "method": "GET",&#10;    "endpoint": "/api/v1/users",&#10;    "expected_status": 200,&#10;    "expected_json_key": "data"&#10;  }&#10;]'>Salin JSON</button>
+              </div>
+              <pre>[
+  {
+    "id": "API-001",
+    "name": "Login dengan kredensial valid",
+    "module": "Auth",
+    "method": "POST",
+    "endpoint": "/api/v1/login",
+    "payload": { "email": "admin@example.com", "password": "secret" },
+    "expected_status": 200,
+    "expected_json_key": "data.token"
+  },
+  {
+    "id": "API-002",
+    "name": "Ambil daftar user",
+    "module": "Users",
+    "method": "GET",
+    "endpoint": "/api/v1/users",
+    "expected_status": 200,
+    "expected_json_key": "data"
+  }
+]</pre>
+            </div>
+
+            <div class="code-card">
+              <div class="code-head">
+                <span>tests/data/ui_scenarios.json</span>
+                <button type="button" class="copy-btn" data-copy='[&#10;  {&#10;    "id": "UI-001",&#10;    "name": "Halaman login tampil dengan benar",&#10;    "module": "Auth",&#10;    "path": "/login",&#10;    "expected_text": "Masuk"&#10;  },&#10;  {&#10;    "id": "UI-002",&#10;    "name": "Halaman dashboard memuat ringkasan",&#10;    "module": "Dashboard",&#10;    "path": "/dashboard",&#10;    "expected_text": "Ringkasan"&#10;  }&#10;]'>Salin JSON</button>
+              </div>
+              <pre>[
+  {
+    "id": "UI-001",
+    "name": "Halaman login tampil dengan benar",
+    "module": "Auth",
+    "path": "/login",
+    "expected_text": "Masuk"
+  },
+  {
+    "id": "UI-002",
+    "name": "Halaman dashboard memuat ringkasan",
+    "module": "Dashboard",
+    "path": "/dashboard",
+    "expected_text": "Ringkasan"
+  }
+]</pre>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: PETA 6 TOMBOL INTI TUI -->
+    <section class="view-panel" id="view-hubs" role="tabpanel">
+      <div class="section-block">
+        <div class="section-head">
+          <div>
+            <h2>Peta 6 Tombol Inti TUI</h2>
+            <p class="section-desc">
+              Sidebar kiri TUI diringkas menjadi 6 tombol hub agar bebas scroll panjang. Setiap hub membuka modal aksi
+              yang relevan dengan tahap pengujian.
+            </p>
+          </div>
+        </div>
+
+        <div class="hub-grid">
+          <article class="hub-card">
+            <div class="hub-card-head">
+              <h3>Setup &amp; Auth Hub</h3>
+              <span class="hub-num">01 · #btn-hub-setup</span>
+            </div>
+            <p class="step-note">Kelola sesi autentikasi dan metadata proyek acuan sebelum mulai crawl atau E2E.</p>
+            <ul class="hub-list">
+              <li>
+                <strong>Auth (Login Manual di Chrome)</strong>
+                Login manual termasuk SSO/OTP; otomatis menyimpan <code>session.json</code>, <code>session_storage.json</code>, dan <code>post_auth_url</code> di <code>session_meta.json</code>.
+              </li>
+              <li>
+                <strong>Setup Project &amp; Doc Acuan</strong>
+                Atur Environment, Release Wave, QA PIC, serta tautan staging sebagai default form Bug dan laporan Excel.
+              </li>
+              <li>
+                <strong>Clear Session (Switch ke Guest)</strong>
+                Hapus file sesi tersimpan agar pengujian berikutnya berjalan sebagai Guest.
+              </li>
+            </ul>
+          </article>
+
+          <article class="hub-card">
+            <div class="hub-card-head">
+              <h3>Recon Scan</h3>
+              <span class="hub-num">02 · #btn-recon</span>
+            </div>
+            <p class="step-note">Aksi 1 klik langsung memakai Target URL dan Max Depth yang diisi di sidebar.</p>
+            <ul class="hub-list">
+              <li>
+                <strong>Read-Only Crawl &amp; Deteksi Otomatis</strong>
+                Memetakan tautan internal, console error, network error (&gt;= 400), mobile overflow (375x812), serta ekstraksi form DOM.
+              </li>
+              <li>
+                <strong>Redirect Pasca-Login &amp; Namespace 2-Segmen</strong>
+                Saat sesi aktif tetapi start URL masih <code>/login</code>, otomatis beralih ke <code>post_auth_url</code>. Route seperti <code>/admin/*</code> dijelajahi utuh.
+              </li>
+            </ul>
+          </article>
+
+          <article class="hub-card">
+            <div class="hub-card-head">
+              <h3>Manual QA Hub</h3>
+              <span class="hub-num">03 · #btn-hub-manual</span>
+            </div>
+            <p class="step-note">Seluruh aktivitas exploratory E2E, pencatatan defect, dan audit aturan bisnis.</p>
+            <ul class="hub-list">
+              <li>
+                <strong>Record Manual E2E</strong>
+                Status default <code>Auto</code>, menangkap console error, page crash, <code>requestfailed</code>, dan HTTP 4xx/5xx + response body dengan screenshot error unik ber-banner.
+              </li>
+              <li>
+                <strong>Tambah Bug / Missed Requirement</strong>
+                Form terstruktur lengkap dengan prioritas, role, platform, assignee developer, dan referensi Taiga.
+              </li>
+              <li>
+                <strong>Audit Formula / Log Activity CRUD</strong>
+                Mencatat verifikasi rumus analitik atau matriks hak akses RBAC langsung ke laporan.
+              </li>
+            </ul>
+          </article>
+
+          <article class="hub-card">
+            <div class="hub-card-head">
+              <h3>Custom Test Hub (API &amp; UI)</h3>
+              <span class="hub-num">04 · #btn-hub-custom</span>
+            </div>
+            <p class="step-note">Smart automation berbasis inspeksi path/endpoint maupun eksekusi batch JSON.</p>
+            <ul class="hub-list">
+              <li>
+                <strong>Smart Automation (Inspect Path / Endpoint)</strong>
+                Ketik <code>/login</code> atau <code>/api/login</code>, klik <strong>Inspect Path</strong> untuk memunculkan variabel wajib, lalu jalankan tanpa wajib Recon.
+              </li>
+              <li>
+                <strong>Custom API &amp; Custom UI</strong>
+                Uji endpoint (<code>GET/POST/PUT/PATCH/DELETE</code>) dengan potongan response body saat gagal, serta uji UI headless atau headed (<code>--headed</code>).
+              </li>
+              <li>
+                <strong>Buka Folder Scenario Data</strong>
+                Langsung membuka <code>tests/data/</code> di File Explorer.
+              </li>
+            </ul>
+          </article>
+
+          <article class="hub-card">
+            <div class="hub-card-head">
+              <h3>Auto &amp; Performance Suite</h3>
+              <span class="hub-num">05 · #btn-hub-suite</span>
+            </div>
+            <p class="step-note">Eksekusi regresi otomatis berbasis Playwright/pytest dan uji beban k6 terukur.</p>
+            <ul class="hub-list">
+              <li>
+                <strong>Auto Regression</strong>
+                Pilih mode <code>Pending Saja</code>, <code>Re-test Fail Saja</code>, atau <code>Semua</code>; hasil otomatis disinkronkan ke JSON dan Excel.
+              </li>
+              <li>
+                <strong>Guarded Performance Test (k6)</strong>
+                Uji beban GET read-only terukur pada rute hasil Recon dengan VUs dan durasi yang bisa diatur.
+              </li>
+              <li>
+                <strong>Full Suite Pipeline</strong>
+                Jalankan Auto Regression (Pending) lalu lanjut ke Perf k6 dalam satu klik; berhenti otomatis bila gagal atau ditekan <code>x</code>.
+              </li>
+            </ul>
+          </article>
+
+          <article class="hub-card">
+            <div class="hub-card-head">
+              <h3>Report &amp; Data Hub</h3>
+              <span class="hub-num">06 · #btn-hub-report</span>
+            </div>
+            <p class="step-note">Pembuatan laporan Excel, presentasi HTML, inspeksi temuan, dan manajemen arsip.</p>
+            <ul class="hub-list">
+              <li>
+                <strong>AI Synthesis + Excel + HTML Report</strong>
+                Perkaya test case Negative/BVA/Edge via Gemini, bangun Excel, lalu langsung buka presentasi <code>QA_Report.html</code>.
+              </li>
+              <li>
+                <strong>Export Direct &amp; Copy Issue Markdown</strong>
+                Bangun Excel/HTML tanpa AI, dan salin bug terformat Markdown lewat tombol <code>Copy Issue (MD)</code> di detail temuan.
+              </li>
+              <li>
+                <strong>Archive &amp; Reset Findings</strong>
+                Pindahkan temuan, Excel, dan evidence ke <code>output/archive/&lt;timestamp&gt;/</code> untuk mulai target baru.
+              </li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 4: CLI MANDIRI, OUTPUT & SHORTCUTS -->
+    <section class="view-panel" id="view-reference" role="tabpanel">
+      <div class="section-block">
+        <div class="section-head">
+          <div>
+            <h2>Perintah CLI Mandiri (Siap Copy-Paste)</h2>
+            <p class="section-desc">
+              Setiap worker bisa dipanggil langsung dari terminal untuk CI pipeline atau debugging cepat tanpa membuka
+              TUI.
+            </p>
+          </div>
+        </div>
+
+        <div class="code-card">
+          <div class="code-head">
+            <span>Auth &amp; Recon Scan</span>
+            <button type="button" class="copy-btn" data-copy="python -m src.workers.recon_worker --auth https://example.com&#10;python -m src.workers.recon_worker --scan https://example.com --max-depth 2">Salin</button>
+          </div>
+          <pre>python -m src.workers.recon_worker --auth https://example.com
+python -m src.workers.recon_worker --scan https://example.com --max-depth 2</pre>
+        </div>
+
+        <div class="code-card">
+          <div class="code-head">
+            <span>Manual E2E Recorder &amp; Smart Path Inspector</span>
+            <button type="button" class="copy-btn" data-copy='python -m src.workers.record_worker --record https://example.com --module Auth --title "Login E2E" --status Auto --test-type E2E --capture-4xx&#10;python -m src.workers.path_inspector --base-url https://example.com --path /login&#10;python -m src.workers.path_inspector --base-url https://example.com --path /api/login --mode api'>Salin</button>
+          </div>
+          <pre>python -m src.workers.record_worker --record https://example.com --module Auth --title "Login E2E" --status Auto --test-type E2E --capture-4xx
+python -m src.workers.path_inspector --base-url https://example.com --path /login
+python -m src.workers.path_inspector --base-url https://example.com --path /api/login --mode api</pre>
+        </div>
+
+        <div class="code-card">
+          <div class="code-head">
+            <span>Custom API / UI, Auto Regression &amp; Generate Laporan</span>
+            <button type="button" class="copy-btn" data-copy="python -m src.workers.custom_api_runner --url https://example.com&#10;python -m src.workers.custom_ui_runner --url https://example.com --headed&#10;python -m src.workers.auto_runner --mode pending&#10;python -m src.reporting.report_builder&#10;python -m src.reporting.html_report_builder">Salin</button>
+          </div>
+          <pre>python -m src.workers.custom_api_runner --url https://example.com
+python -m src.workers.custom_ui_runner --url https://example.com --headed
+python -m src.workers.auto_runner --mode pending
+python -m src.reporting.report_builder
+python -m src.reporting.html_report_builder</pre>
+        </div>
+      </div>
+
+      <div class="section-block">
+        <div class="ref-split">
+          <div>
+            <h3>Output &amp; Artefak Proyek</h3>
+            <div class="field-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Lokasi File</th>
+                    <th>Fungsi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><code>output/raw_findings.json</code></td>
+                    <td>Single source of truth seluruh temuan, test case, bug, dan performa.</td>
+                  </tr>
+                  <tr>
+                    <td><code>output/Manual_Testing_Report.xlsx</code></td>
+                    <td>Laporan Excel 4+ sheet lengkap dengan chart dan hyperlink evidence.</td>
+                  </tr>
+                  <tr>
+                    <td><code>output/QA_Report.html</code></td>
+                    <td>Presentasi HTML 6 slide + lampiran detail QA Lead &amp; Dev.</td>
+                  </tr>
+                  <tr>
+                    <td><code>output/evidence/TC-xxx_err_01.png</code></td>
+                    <td>Screenshot khusus momen error lengkap dengan QA Evidence Banner.</td>
+                  </tr>
+                  <tr>
+                    <td><code>output/session*.json</code></td>
+                    <td>Cookies, sessionStorage, dan <code>post_auth_url</code> pasca-login.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div>
+            <h3>Keyboard Shortcuts</h3>
+            <div class="field-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width: 150px;">Tombol</th>
+                    <th>Fungsi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><kbd>Ctrl+K</kbd></td>
+                    <td>Buka pencarian cepat di panduan ini.</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>Tab</kbd> / <kbd>Shift+Tab</kbd></td>
+                    <td>Berpindah fokus antar kontrol di TUI dan modal.</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>Enter</kbd></td>
+                    <td>Buka detail baris temuan, evidence, dan tombol Copy Issue (MD).</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>r</kbd> / <kbd>x</kbd> / <kbd>q</kbd></td>
+                    <td>Refresh tabel (<code>r</code>), Stop worker (<code>x</code>), Keluar TUI (<code>q</code>).</td>
+                  </tr>
+                  <tr>
+                    <td><kbd>Esc</kbd></td>
+                    <td>Tutup modal atau dialog aktif tanpa menjalankan aksi.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Deep Obsidian Architectural Footer -->
+  <footer class="site-footer">
+    <div class="site-footer-inner">
+      <div class="footer-top">
+        <div>
+          <div class="footer-title">QA TUI ORCHESTRATOR</div>
+          <p class="footer-desc">
+            Orkestrator pengujian QA berbasis terminal untuk Manual E2E dengan evidence error otomatis, Smart
+            Path/Endpoint Inspector, Auto Regression Playwright, Guarded k6, serta laporan Excel dan HTML.
+          </p>
+        </div>
+
+        <div>
+          <div class="footer-col-title">Navigasi Panduan</div>
+          <ul class="footer-links">
+            <li><button type="button" data-jump="setup">Setup &amp; Mulai Cepat</button></li>
+            <li><button type="button" data-jump="examples">Contoh Pengisian &amp; JSON</button></li>
+            <li><button type="button" data-jump="hubs">Peta 6 Tombol Inti TUI</button></li>
+            <li><button type="button" data-jump="reference">CLI, Output &amp; Shortcuts</button></li>
+          </ul>
+        </div>
+
+        <div>
+          <div class="footer-col-title">Lokasi Sumber</div>
+          <ul class="footer-links">
+            <li><span>File: <code>docs/qa-tui-guide.html</code></span></li>
+            <li><span>Entry: <code>python -m src.tui.app</code></span></li>
+            <li><span>Tests: <code>tests/test_smoke_unit.py</code></span></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <span>QA TUI Orchestrator Documentation</span>
+        <span>Offline-ready · Keyboard navigable · Light &amp; Dark Theme</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Spotlight Search Modal (Ctrl+K) -->
+  <div class="search-backdrop" id="searchBackdrop" role="dialog" aria-modal="true" aria-label="Pencarian Panduan">
+    <div class="search-dialog">
+      <div class="search-head">
+        <input
+          type="search"
+          class="search-input"
+          id="searchInput"
+          placeholder="Cari setup, .env, contoh pengisian, Record E2E, Inspect Path, CLI..."
+          autocomplete="off"
+        />
+        <button type="button" class="inline-copy-btn" id="searchCloseBtn">ESC</button>
+      </div>
+      <div class="search-results" id="searchResults"></div>
+    </div>
+  </div>
+
+  <script>
+    // 1. View Switcher (Desktop Pill + Mobile Sticky Bar + Footer Jump Buttons)
+    const viewTabs = Array.from(document.querySelectorAll('.mode-tab[data-view]'));
+    const viewPanels = Array.from(document.querySelectorAll('.view-panel'));
+
+    function switchView(viewName, focusTab) {
+      viewTabs.forEach((tab) => {
+        const active = tab.dataset.view === viewName;
+        tab.classList.toggle('active', active);
+        tab.setAttribute('aria-selected', active ? 'true' : 'false');
+        tab.setAttribute('tabindex', active ? '0' : '-1');
+        if (active && focusTab && tab.offsetParent !== null) {
+          tab.focus();
+        }
+      });
+      viewPanels.forEach((panel) => {
+        panel.classList.toggle('active', panel.id === 'view-' + viewName);
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    viewTabs.forEach((tab) => {
+      tab.addEventListener('click', () => switchView(tab.dataset.view, false));
+      tab.addEventListener('keydown', (e) => {
+        const group = Array.from(tab.parentElement.querySelectorAll('.mode-tab'));
+        const idx = group.indexOf(tab);
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          const next = group[(idx + 1) % group.length];
+          switchView(next.dataset.view, true);
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          const prev = group[(idx - 1 + group.length) % group.length];
+          switchView(prev.dataset.view, true);
+        }
+      });
+    });
+
+    document.querySelectorAll('[data-jump]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        const target = el.getAttribute('data-jump');
+        if (target) {
+          e.preventDefault();
+          switchView(target, false);
+        }
+      });
+    });
+
+    // 2. OS Switcher inside Step 01
+    const osTabs = Array.from(document.querySelectorAll('.os-tab'));
+    const osPanels = Array.from(document.querySelectorAll('.os-panel'));
+    osTabs.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.os;
+        osTabs.forEach((t) => {
+          const active = t.dataset.os === key;
+          t.classList.toggle('active', active);
+          t.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+        osPanels.forEach((p) => p.classList.toggle('active', p.id === 'os-' + key));
+      });
+    });
+
+    // 3. Persistent Setup Checklist Progress
+    const setupChecks = Array.from(document.querySelectorAll('input[data-setup-step]'));
+    const progressPill = document.getElementById('setupProgressPill');
+
+    function updateSetupProgress() {
+      const done = setupChecks.filter((c) => c.checked).length;
+      progressPill.textContent = `${done} / ${setupChecks.length} Selesai`;
+      progressPill.classList.toggle('done', done === setupChecks.length);
+      try {
+        const state = setupChecks.map((c) => c.checked);
+        localStorage.setItem('qa_tui_setup_progress', JSON.stringify(state));
+      } catch (_) {}
+    }
+
+    try {
+      const saved = JSON.parse(localStorage.getItem('qa_tui_setup_progress') || '[]');
+      if (Array.isArray(saved)) {
+        setupChecks.forEach((c, i) => { c.checked = Boolean(saved[i]); });
+      }
+    } catch (_) {}
+    updateSetupProgress();
+    setupChecks.forEach((c) => c.addEventListener('change', updateSetupProgress));
+
+    // 4. Theme Toggle (Light Architectural Default + Calm Dark Mode)
+    const themeBtn = document.getElementById('themeToggleBtn');
+
+    function applyTheme(theme) {
+      const isDark = theme === 'dark';
+      document.body.classList.toggle('dark', isDark);
+      themeBtn.textContent = isDark ? 'Mode Terang' : 'Mode Gelap';
+      themeBtn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
+    }
+
+    let initialTheme = 'light';
+    try {
+      const savedTheme = localStorage.getItem('qa_tui_guide_theme_v2');
+      if (savedTheme === 'dark' || savedTheme === 'light') {
+        initialTheme = savedTheme;
+      }
+    } catch (_) {}
+    applyTheme(initialTheme);
+
+    themeBtn.addEventListener('click', () => {
+      const next = document.body.classList.contains('dark') ? 'light' : 'dark';
+      applyTheme(next);
+      try {
+        localStorage.setItem('qa_tui_guide_theme_v2', next);
+      } catch (_) {}
+    });
+
+    // 5. Copy Buttons (works on https:// and file://)
+    function fallbackCopy(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    }
+
+    document.querySelectorAll('[data-copy]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const text = btn.getAttribute('data-copy') || '';
+        const original = btn.textContent;
+        let copied = false;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext && location.protocol !== 'file:') {
+            await navigator.clipboard.writeText(text);
+            copied = true;
+          }
+        } catch (_) {
+          copied = false;
+        }
+        if (!copied) {
+          try { copied = fallbackCopy(text); } catch (_) { copied = false; }
+        }
+        btn.textContent = copied ? 'Tersalin' : 'Gagal';
+        setTimeout(() => { btn.textContent = original; }, 1500);
+      });
+    });
+
+    // 6. Spotlight Search (Ctrl+K)
+    const searchIndex = [
+      { title: 'Setup Virtualenv & Install Dependencies', meta: 'Setup & Mulai · python -m venv, pip install, playwright install chromium', view: 'setup' },
+      { title: 'Template File .env (Gemini & Claude)', meta: 'Setup & Mulai · GEMINI_API_KEY, AI_PROVIDER, CLAUDE_MODEL', view: 'setup' },
+      { title: 'Contoh Pengisian Record Manual E2E', meta: 'Contoh Pengisian · User Story, Status Auto, Capture 4xx, Error Evidence Banner', view: 'examples' },
+      { title: 'Contoh Smart Automation Web Form (/login)', meta: 'Contoh Pengisian · Inspect Path DOM -> username, password', view: 'examples' },
+      { title: 'Contoh Smart Automation API Endpoint (/api/v1/login)', meta: 'Contoh Pengisian · OpenAPI / Probe 422 -> email, password, data.token', view: 'examples' },
+      { title: 'Template JSON api_scenarios.json & ui_scenarios.json', meta: 'Contoh Pengisian · Siap salin untuk pengujian batch', view: 'examples' },
+      { title: 'Peta 6 Tombol Inti TUI', meta: '6 Tombol TUI · Setup, Recon, Manual QA, Custom Test, Auto Suite, Report Hub', view: 'hubs' },
+      { title: 'Perintah CLI Mandiri (record_worker & path_inspector)', meta: 'CLI & Referensi · Jalankan worker langsung tanpa TUI', view: 'reference' },
+      { title: 'Output & Artefak Proyek (raw_findings.json, TC-xxx_err_01.png)', meta: 'CLI & Referensi · Excel, QA_Report.html, session_meta.json', view: 'reference' },
+      { title: 'Keyboard Shortcuts TUI', meta: 'CLI & Referensi · Ctrl+K, Tab, Enter, r, x, q, Esc', view: 'reference' }
+    ];
+
+    const searchBackdrop = document.getElementById('searchBackdrop');
+    const searchTriggerBtn = document.getElementById('searchTriggerBtn');
+    const searchCloseBtn = document.getElementById('searchCloseBtn');
+    const searchInput = document.getElementById('searchInput');
+    const searchResults = document.getElementById('searchResults');
+
+    function renderSearch(query) {
+      const q = (query || '').trim().toLowerCase();
+      const matched = q
+        ? searchIndex.filter((item) => (item.title + ' ' + item.meta).toLowerCase().includes(q))
+        : searchIndex;
+      searchResults.innerHTML = '';
+      if (!matched.length) {
+        const empty = document.createElement('div');
+        empty.className = 'search-empty';
+        empty.textContent = 'Tidak ditemukan topik yang cocok. Coba kata kunci: setup, .env, E2E, login, API, CLI.';
+        searchResults.appendChild(empty);
+        return;
+      }
+      matched.forEach((item) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'search-item';
+        btn.innerHTML = `<span class="search-item-title">${item.title}</span><span class="search-item-meta">${item.meta}</span>`;
+        btn.addEventListener('click', () => {
+          closeSearch();
+          switchView(item.view, false);
+        });
+        searchResults.appendChild(btn);
+      });
+    }
+
+    function openSearch() {
+      searchBackdrop.classList.add('open');
+      searchInput.value = '';
+      renderSearch('');
+      searchInput.focus();
+    }
+
+    function closeSearch() {
+      searchBackdrop.classList.remove('open');
+      searchTriggerBtn.focus();
+    }
+
+    searchTriggerBtn.addEventListener('click', openSearch);
+    searchCloseBtn.addEventListener('click', closeSearch);
+    searchBackdrop.addEventListener('click', (e) => {
+      if (e.target === searchBackdrop) closeSearch();
+    });
+    searchInput.addEventListener('input', () => renderSearch(searchInput.value));
+
+    window.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        openSearch();
+      } else if (e.key === 'Escape' && searchBackdrop.classList.contains('open')) {
+        closeSearch();
+      }
+    });
+  </script>
+</body>
+</html>

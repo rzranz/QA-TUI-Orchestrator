@@ -11,6 +11,10 @@ from pydantic import BaseModel, Field
 
 from src.models import AuthMode, BugItem, ReconReport, TestCaseItem
 from src.reporting.report_builder import build_qa_report
+from src.workers.record_worker import extract_response_snippet
+
+HttpMethod = Literal["GET", "POST", "PUT", "PATCH", "DELETE"]
+VALID_HTTP_METHODS: tuple[str, ...] = ("GET", "POST", "PUT", "PATCH", "DELETE")
 
 OUTPUT_DIR = Path("output")
 RAW_FINDINGS_PATH = OUTPUT_DIR / "raw_findings.json"
@@ -23,7 +27,7 @@ class ApiScenario(BaseModel):
     id: str
     name: str
     module: str
-    method: Literal["GET", "POST"]
+    method: HttpMethod
     endpoint: str
     headers: dict[str, str] = Field(default_factory=dict)
     payload: dict[str, Any] | None = None
@@ -87,18 +91,26 @@ def execute_api_scenario(
         if scenario.method == "GET":
             response = request_context.get(url, headers=headers, timeout=30000)
         else:
-            response = request_context.post(
+            response = request_context.fetch(
                 url,
+                method=scenario.method,
                 headers=headers,
                 data=scenario.payload,
                 timeout=30000,
             )
 
         status_code = response.status
+        body_snippet = ""
+        try:
+            body_snippet = extract_response_snippet(response.text(), max_len=240)
+        except Exception:
+            body_snippet = ""
+
         if status_code != scenario.expected_status:
-            failures.append(
-                f"Status HTTP {status_code} tidak sesuai ekspektasi {scenario.expected_status}"
-            )
+            msg = f"Status HTTP {status_code} tidak sesuai ekspektasi {scenario.expected_status}"
+            if body_snippet:
+                msg = f"{msg} | Response: {body_snippet}"
+            failures.append(msg)
 
         if scenario.expected_json_key:
             try:
@@ -308,7 +320,7 @@ def run_custom_api_suite(
     session_path: Path = SESSION_PATH,
     base_url: str = "",
     endpoint: str = "",
-    method: Literal["GET", "POST"] = "GET",
+    method: HttpMethod = "GET",
     headers: dict[str, str] | None = None,
     payload: dict[str, Any] | None = None,
     expected_status: int = 200,
@@ -317,7 +329,10 @@ def run_custom_api_suite(
 ) -> int:
     clean_url = base_url.strip()
     clean_endpoint = endpoint.strip()
-    clean_method: Literal["GET", "POST"] = "POST" if str(method).upper() == "POST" else "GET"
+    upper_method = str(method).upper()
+    clean_method: HttpMethod = (
+        upper_method if upper_method in VALID_HTTP_METHODS else "GET"  # type: ignore[assignment]
+    )
     clean_json_key = (expected_json_key or "").strip() or None
 
     existing_report: ReconReport | None = None
@@ -435,7 +450,7 @@ def main() -> None:
     parser.add_argument("--session", default=str(SESSION_PATH))
     parser.add_argument("--url", default="")
     parser.add_argument("--endpoint", default="")
-    parser.add_argument("--method", choices=["GET", "POST"], default="GET")
+    parser.add_argument("--method", choices=list(VALID_HTTP_METHODS), default="GET")
     parser.add_argument("--headers", default="")
     parser.add_argument("--payload", default="")
     parser.add_argument("--expected-status", type=int, default=200)

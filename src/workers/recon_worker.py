@@ -16,6 +16,7 @@ OUTPUT_DIR = Path("output")
 CHROME_AUTH_PROFILE_DIR = OUTPUT_DIR / "chrome_auth_profile"
 SESSION_PATH = OUTPUT_DIR / "session.json"
 SESSION_STORAGE_PATH = OUTPUT_DIR / "session_storage.json"
+SESSION_META_PATH = OUTPUT_DIR / "session_meta.json"
 RAW_FINDINGS_PATH = OUTPUT_DIR / "raw_findings.json"
 EVIDENCE_DIR = OUTPUT_DIR / "evidence"
 MAX_PAGES = 15
@@ -342,6 +343,46 @@ def load_session_storage(session_storage_path: Path) -> dict[str, str]:
     return {}
 
 
+def load_session_meta(session_meta_path: Path = SESSION_META_PATH) -> dict[str, str]:
+    if not session_meta_path.exists():
+        return {}
+    try:
+        data = json.loads(session_meta_path.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return {str(k): str(v) for k, v in data.items()}
+    except Exception:
+        pass
+    return {}
+
+
+def resolve_recon_start_url(
+    start_url: str,
+    auth_mode: AuthMode,
+    session_meta_path: Path = SESSION_META_PATH,
+) -> tuple[str, str | None]:
+    normalized = normalize_url(start_url)
+    if auth_mode != "authenticated" or not is_auth_flow_url(normalized):
+        return normalized, None
+
+    base_netloc = urlparse(normalized).netloc
+    meta = load_session_meta(session_meta_path)
+    post_auth_url = (meta.get("post_auth_url") or "").strip()
+    if post_auth_url and not is_auth_flow_url(post_auth_url):
+        post_norm = normalize_url(post_auth_url)
+        if urlparse(post_norm).netloc == base_netloc:
+            return post_norm, f"Mengalihkan start URL login ke halaman pasca-login tersimpan: {post_norm}"
+
+    parsed = urlparse(normalized)
+    segments = [seg for seg in parsed.path.strip("/").split("/") if seg]
+    if segments and segments[-1].lower() in ("login", "signin", "sign-in", "auth"):
+        fallback_path = "/" + "/".join(segments[:-1]) if len(segments) > 1 else "/"
+        fallback_url = normalize_url(f"{parsed.scheme}://{parsed.netloc}{fallback_path}")
+        if not is_auth_flow_url(fallback_url):
+            return fallback_url, f"Start URL adalah halaman login; mengalihkan Recon terautentikasi ke: {fallback_url}"
+
+    return normalized, None
+
+
 def build_session_storage_init_script(storage_data: dict[str, str]) -> str:
     payload = json.dumps(storage_data)
     return (
@@ -368,6 +409,7 @@ async def run_auth(
 
     latest_storage_state: dict | None = None
     latest_session_storage: dict[str, str] | None = None
+    latest_post_auth_url: str = ""
     authenticated_snapshot_captured = False
     snapshot_lock = asyncio.Lock()
     pending_tasks: set[asyncio.Task] = set()
@@ -382,7 +424,7 @@ async def run_auth(
         )
 
         async def capture_snapshot(target_page) -> None:
-            nonlocal latest_storage_state, latest_session_storage, authenticated_snapshot_captured
+            nonlocal latest_storage_state, latest_session_storage, latest_post_auth_url, authenticated_snapshot_captured
             try:
                 if target_page.is_closed():
                     return
@@ -391,6 +433,7 @@ async def run_auth(
                 async with snapshot_lock:
                     if target_page.is_closed():
                         return
+                    current_page_url = target_page.url
                     storage_state = await context.storage_state()
                     session_storage = await _capture_session_storage(target_page)
                     if storage_state is not None:
@@ -399,6 +442,8 @@ async def run_auth(
                         latest_session_storage = session_storage
                     if has_authenticated_session(latest_storage_state, latest_session_storage):
                         authenticated_snapshot_captured = True
+                        if current_page_url and not is_auth_flow_url(current_page_url):
+                            latest_post_auth_url = normalize_url(current_page_url)
             except Exception:
                 pass
 
@@ -472,6 +517,20 @@ async def run_auth(
         encoding="utf-8",
     )
     print(f"sessionStorage disimpan ke: {session_storage_path}", flush=True)
+
+    if latest_post_auth_url:
+        meta_path = session_path.parent / SESSION_META_PATH.name
+        meta_path.write_text(
+            json.dumps(
+                {
+                    "post_auth_url": latest_post_auth_url,
+                    "captured_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        print(f"URL pasca-login dicatat: {latest_post_auth_url}", flush=True)
     return True
 
 
@@ -901,7 +960,17 @@ async def run_scan(
     evidence_dir.mkdir(parents=True, exist_ok=True)
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    normalized_start = normalize_url(start_url)
+    session_storage_data = load_session_storage(session_storage_path)
+    auth_mode: AuthMode = (
+        "authenticated" if (session_path.exists() or bool(session_storage_data)) else "guest"
+    )
+
+    meta_path = session_path.parent / SESSION_META_PATH.name
+    normalized_start, redirect_note = resolve_recon_start_url(
+        start_url, auth_mode, session_meta_path=meta_path
+    )
+    if redirect_note:
+        print(redirect_note, flush=True)
     base_netloc = urlparse(normalized_start).netloc
     visited: set[str] = set()
     queued: set[str] = {normalized_start}
@@ -911,11 +980,6 @@ async def run_scan(
         prefix_counts[start_prefix] = 1
     queue: deque[tuple[str, int]] = deque([(normalized_start, 0)])
     findings: list[PageFinding] = []
-
-    session_storage_data = load_session_storage(session_storage_path)
-    auth_mode: AuthMode = (
-        "authenticated" if (session_path.exists() or bool(session_storage_data)) else "guest"
-    )
 
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(headless=True)

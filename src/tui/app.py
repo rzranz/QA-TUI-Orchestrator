@@ -39,17 +39,21 @@ from src.models import (
     TestCaseItem,
 )
 from src.reporting.html_report_builder import HTML_REPORT_PATH, build_html_report
+from src.reporting.issue_formatter import format_issue_report
 from src.tui.modals import (
+    ActionHubModal,
     AutoRegressionModal,
     BugOrMissedReqModal,
     ConfirmModal,
     CustomScenarioModal,
     DomainMismatchModal,
     FindingDetailModal,
+    FormAutomationModal,
     FormulaOrLogModal,
     PerfConfigModal,
     ProjectMetaModal,
     RecordScenarioModal,
+    extract_interactive_form_fields,
     open_path_in_os,
 )
 
@@ -57,6 +61,7 @@ RAW_FINDINGS_PATH = Path("output/raw_findings.json")
 EXCEL_REPORT_PATH = Path("output/Manual_Testing_Report.xlsx")
 SESSION_PATH = Path("output/session.json")
 SESSION_STORAGE_PATH = Path("output/session_storage.json")
+SESSION_META_PATH = Path("output/session_meta.json")
 EVIDENCE_DIR = Path("output/evidence")
 ARCHIVE_DIR = Path("output/archive")
 LOGS_DIR = Path("output/logs")
@@ -129,9 +134,10 @@ def archive_findings(
 def clear_saved_session(
     session_path: Path = SESSION_PATH,
     session_storage_path: Path = SESSION_STORAGE_PATH,
+    session_meta_path: Path = SESSION_META_PATH,
 ) -> int:
     removed = 0
-    for path in (session_path, session_storage_path):
+    for path in (session_path, session_storage_path, session_meta_path):
         if path.exists():
             path.unlink()
             removed += 1
@@ -612,10 +618,12 @@ class QATuiApp(App):
         self._active_proc: asyncio.subprocess.Process | None = None
         self._row_items: dict[str, tuple[str, Any]] = {}
         self._log_lines: list[str] = []
-        self._last_record_config: dict[str, str] = {
+        self._last_record_config: dict[str, Any] = {
             "module": "General",
-            "title": "Manual Flow",
-            "status": "Pass",
+            "title": "Manual E2E Flow",
+            "status": "Auto",
+            "test_type": "E2E",
+            "capture_4xx": True,
             "role": "ADMIN",
             "platform": "LMS",
             "finding_at": "Internal QA",
@@ -652,28 +660,13 @@ class QATuiApp(App):
                 yield Label("Max Depth", classes="field-label")
                 yield Input(value="2", placeholder="2", id="max-depth")
 
-                yield Label("1. Setup & Explore", classes="section-title")
-                yield Button("Setup Project & Doc Acuan", id="btn-project-meta")
-                yield Button("Auth (Login Manual)", id="btn-auth")
-                yield Button("Recon (Read-Only Crawl)", id="btn-recon")
-                yield Button("Clear Session (Switch Guest)", id="btn-clear-session")
-
-                yield Label("2. Testing & Verification", classes="section-title")
-                yield Button("Record (Manual Flow)", id="btn-record")
-                yield Button("Tambah Bug / Missed Req", id="btn-add-bug-mr")
-                yield Button("Tambah Formula / Log CRUD", id="btn-add-formula-log")
-                yield Button("Custom API (Ad-hoc / JSON)", id="btn-custom-api")
-                yield Button("Custom UI (Ad-hoc / JSON)", id="btn-custom-ui")
-                yield Button("Auto Regression (pytest)", id="btn-auto-regression")
-                yield Button("Guarded Perf (k6)", id="btn-perf-k6")
-
-                yield Label("3. Reporting & Data", classes="section-title")
-                yield Button("Export Excel Direct", id="btn-export-excel")
-                yield Button("AI Synthesis + Excel", id="btn-ai-excel", classes="btn-accent")
-                yield Button("Buka Laporan Excel", id="btn-open-excel")
-                yield Button("Export & Buka HTML Report", id="btn-export-html")
-                yield Button("Open Scenario Data (JSON)", id="btn-open-scenario-data")
-                yield Button("Archive & Reset Findings", id="btn-archive-reset", classes="btn-danger")
+                yield Label("Alur QA Utama", classes="section-title")
+                yield Button("Setup & Auth", id="btn-hub-setup")
+                yield Button("Recon Scan", id="btn-recon")
+                yield Button("Manual QA", id="btn-hub-manual")
+                yield Button("Custom Test (API / UI)", id="btn-hub-custom")
+                yield Button("Auto & Perf Suite", id="btn-hub-suite")
+                yield Button("Report & Data Hub", id="btn-hub-report", classes="btn-accent")
 
                 yield Label("Kontrol Worker", classes="section-title")
                 yield Button("Stop Active Worker (x)", id="btn-stop-worker", disabled=True)
@@ -975,7 +968,14 @@ class QATuiApp(App):
             return
         category, item = self._row_items[row_key]
         title, detail_text, evidence_path = format_finding_detail(category, item)
-        self.push_screen(FindingDetailModal(title, detail_text, evidence_path))
+        copy_md = (
+            format_issue_report(item, report=self._read_current_report())
+            if category == "Bug" and isinstance(item, BugItem)
+            else None
+        )
+        self.push_screen(
+            FindingDetailModal(title, detail_text, evidence_path, copy_markdown_text=copy_md)
+        )
 
     def get_target_url(self) -> str:
         return self.query_one("#target-url", Input).value.strip()
@@ -1053,138 +1053,230 @@ class QATuiApp(App):
         if button_id == "btn-export-log":
             self.export_execution_log()
             return
-        if button_id == "btn-open-excel":
-            self.open_excel_report()
-            return
-        if button_id == "btn-export-html":
-            self.export_and_open_html_report()
-            return
-        if button_id == "btn-open-scenario-data":
-            self.open_scenario_data_dir()
-            return
-        if button_id == "btn-project-meta":
-            report = self._read_current_report()
+        if button_id == "btn-hub-setup":
+            session_state = format_session_kpi(SESSION_PATH, SESSION_STORAGE_PATH)
             self.push_screen(
-                ProjectMetaModal(report.metadata if report else ProjectMetadata()),
-                callback=self._on_project_meta_saved,
+                ActionHubModal(
+                    title="Setup & Auth Hub",
+                    subtitle=f"Status sesi saat ini: {session_state}. Pilih aksi setup atau autentikasi.",
+                    actions=[
+                        ("auth", "Auth (Login Manual di Chrome)", "accent"),
+                        ("project_meta", "Setup Project & Doc Acuan", "default"),
+                        ("clear_session", "Clear Session (Switch ke Guest)", "danger"),
+                    ],
+                ),
+                callback=self._on_setup_hub_choice,
             )
             return
-        if button_id == "btn-add-bug-mr":
-            report = self._read_current_report()
-            meta = report.metadata if report else ProjectMetadata()
+        if button_id == "btn-hub-manual":
             self.push_screen(
-                BugOrMissedReqModal(default_env=meta.env, default_wave=meta.release_wave, default_pic=meta.qa_pic),
-                callback=self._on_bug_or_mr_saved,
+                ActionHubModal(
+                    title="Manual QA Hub",
+                    subtitle="Pilih aktivitas exploratory, perekaman flow, atau pencatatan temuan manual.",
+                    actions=[
+                        ("record", "Record Browser Flow (Manual Action)", "accent"),
+                        ("bug_mr", "Tambah Bug / Missed Requirement", "default"),
+                        ("formula_log", "Audit Formula / Log Activity CRUD", "default"),
+                    ],
+                ),
+                callback=self._on_manual_hub_choice,
             )
             return
-        if button_id == "btn-add-formula-log":
+        if button_id == "btn-hub-custom":
             self.push_screen(
-                FormulaOrLogModal(),
-                callback=self._on_formula_or_log_saved,
+                ActionHubModal(
+                    title="Custom Test Hub (Form, API & UI)",
+                    subtitle="Jalankan Form Automation dinamis per path (Headed), Custom API, atau Custom UI dari satu pintu.",
+                    actions=[
+                        ("form_auto", "Form Automation (By Path + Headed Browser)", "accent"),
+                        ("custom_api", "Custom API (Ad-hoc / api_scenarios.json)", "default"),
+                        ("custom_ui", "Custom UI (Ad-hoc / ui_scenarios.json)", "default"),
+                        ("open_json", "Buka Folder Scenario Data (tests/data)", "default"),
+                    ],
+                ),
+                callback=self._on_custom_hub_choice,
             )
             return
-        if button_id == "btn-clear-session":
-            self.request_clear_session()
+        if button_id == "btn-hub-suite":
+            self.push_screen(
+                ActionHubModal(
+                    title="Auto & Performance Suite",
+                    subtitle="Jalankan regresi otomatis (pytest), uji beban (k6), atau keduanya berurutan.",
+                    actions=[
+                        ("regression", "Auto Regression (pytest + Playwright)", "accent"),
+                        ("perf", "Guarded Performance Test (k6)", "default"),
+                        ("full_suite", "Full Suite: Regression (Pending) -> Perf k6", "default"),
+                    ],
+                ),
+                callback=self._on_suite_hub_choice,
+            )
             return
-        if button_id == "btn-archive-reset":
-            self.request_archive_reset()
+        if button_id == "btn-hub-report":
+            self.push_screen(
+                ActionHubModal(
+                    title="Report & Data Hub",
+                    subtitle="Bangun laporan QA (AI, Excel, HTML), buka file hasil, atau arsipkan sesi.",
+                    actions=[
+                        ("ai_excel_html", "AI Synthesis + Excel + Buka HTML Report", "accent"),
+                        ("ai_excel", "AI Synthesis + Export Excel", "default"),
+                        ("excel_direct", "Export Excel Direct (Tanpa AI)", "default"),
+                        ("html_open", "Export & Buka HTML Presentation Report", "default"),
+                        ("open_excel", "Buka Laporan Excel (.xlsx)", "default"),
+                        ("archive_reset", "Archive & Reset Findings", "danger"),
+                    ],
+                ),
+                callback=self._on_report_hub_choice,
+            )
             return
 
         if not self._ensure_idle_worker():
             return
 
-        if button_id == "btn-auth":
-            target_url = self._validate_target_url("Auth")
-            if not target_url:
-                return
-            self._guard_domain_and_run(
-                target_url,
-                lambda: self.run_worker_command(
-                    "Auth",
-                    [sys.executable, "-m", "src.workers.recon_worker", "--auth", target_url],
+        if button_id == "btn-recon":
+            self._launch_recon()
+
+    def _launch_auth(self) -> None:
+        if not self._ensure_idle_worker():
+            return
+        target_url = self._validate_target_url("Auth")
+        if not target_url:
+            return
+        self._guard_domain_and_run(
+            target_url,
+            lambda: self.run_worker_command(
+                "Auth",
+                [sys.executable, "-m", "src.workers.recon_worker", "--auth", target_url],
+            ),
+        )
+
+    def _launch_recon(self) -> None:
+        if not self._ensure_idle_worker():
+            return
+        target_url = self._validate_target_url("Recon")
+        if not target_url:
+            return
+        self._guard_domain_and_run(
+            target_url,
+            lambda: self.run_worker_command(
+                "Recon",
+                [
+                    sys.executable,
+                    "-m",
+                    "src.workers.recon_worker",
+                    "--scan",
+                    target_url,
+                    "--max-depth",
+                    self.get_max_depth(),
+                ],
+            ),
+        )
+
+    def _launch_record(self) -> None:
+        if not self._ensure_idle_worker():
+            return
+        target_url = self._validate_target_url("Record")
+        if not target_url:
+            return
+        self._guard_domain_and_run(
+            target_url,
+            lambda: self.push_screen(
+                RecordScenarioModal(
+                    default_module=str(self._last_record_config["module"]),
+                    default_title=str(self._last_record_config["title"]),
+                    default_status=str(self._last_record_config["status"]),
+                    default_role=str(self._last_record_config.get("role", "ADMIN")),
+                    default_platform=str(self._last_record_config.get("platform", "LMS")),
+                    default_finding_at=str(self._last_record_config.get("finding_at", "Internal QA")),
+                    default_test_type=str(self._last_record_config.get("test_type", "E2E")),
+                    default_capture_4xx=bool(self._last_record_config.get("capture_4xx", True)),
                 ),
+                callback=lambda payload: self._on_record_submitted(target_url, payload),
+            ),
+        )
+
+    def _on_setup_hub_choice(self, choice: str | None) -> None:
+        if choice == "auth":
+            self._launch_auth()
+        elif choice == "project_meta":
+            report = self._read_current_report()
+            self.push_screen(
+                ProjectMetaModal(report.metadata if report else ProjectMetadata()),
+                callback=self._on_project_meta_saved,
             )
-        elif button_id == "btn-recon":
-            target_url = self._validate_target_url("Recon")
-            if not target_url:
-                return
-            self._guard_domain_and_run(
-                target_url,
-                lambda: self.run_worker_command(
-                    "Recon",
-                    [
-                        sys.executable,
-                        "-m",
-                        "src.workers.recon_worker",
-                        "--scan",
-                        target_url,
-                        "--max-depth",
-                        self.get_max_depth(),
-                    ],
+        elif choice == "clear_session":
+            self.request_clear_session()
+
+    def _on_manual_hub_choice(self, choice: str | None) -> None:
+        if choice == "record":
+            self._launch_record()
+        elif choice == "bug_mr":
+            report = self._read_current_report()
+            meta = report.metadata if report else ProjectMetadata()
+            self.push_screen(
+                BugOrMissedReqModal(
+                    default_env=meta.env,
+                    default_wave=meta.release_wave,
+                    default_pic=meta.qa_pic,
                 ),
+                callback=self._on_bug_or_mr_saved,
             )
-        elif button_id == "btn-record":
-            target_url = self._validate_target_url("Record")
-            if not target_url:
-                return
-            self._guard_domain_and_run(
-                target_url,
-                lambda: self.push_screen(
-                    RecordScenarioModal(
-                        default_module=self._last_record_config["module"],
-                        default_title=self._last_record_config["title"],
-                        default_status=self._last_record_config["status"],
-                        default_role=self._last_record_config.get("role", "ADMIN"),
-                        default_platform=self._last_record_config.get("platform", "LMS"),
-                        default_finding_at=self._last_record_config.get("finding_at", "Internal QA"),
-                    ),
-                    callback=lambda payload: self._on_record_submitted(target_url, payload),
-                ),
+        elif choice == "formula_log":
+            self.push_screen(
+                FormulaOrLogModal(),
+                callback=self._on_formula_or_log_saved,
             )
-        elif button_id == "btn-export-excel":
-            if not RAW_FINDINGS_PATH.exists():
-                self.focus_log_tab()
-                self.log_message(
-                    f"[#38bdf8]File temuan belum tersedia untuk export: {RAW_FINDINGS_PATH}[/#38bdf8]"
+
+    def _on_custom_hub_choice(self, choice: str | None) -> None:
+        if choice == "open_json":
+            self.open_scenario_data_dir()
+            return
+        if choice in ("form_auto", "custom_api", "custom_ui") and not self._ensure_idle_worker():
+            return
+        if choice == "form_auto":
+            report = self._read_current_report()
+            pages_with_forms = (
+                [p for p in report.pages if extract_interactive_form_fields(p)]
+                if report
+                else []
+            )
+            base_url = self.get_target_url()
+            if not base_url and not pages_with_forms:
+                self.notify(
+                    "Isi Target URL terlebih dahulu sebelum menjalankan Smart Automation.",
+                    severity="warning",
                 )
-                self.notify("Belum ada data temuan untuk di-export.", severity="warning")
                 return
-            self.run_worker_command(
-                "Export Excel",
-                [sys.executable, "-m", "src.reporting.report_builder"],
+            self.push_screen(
+                FormAutomationModal(pages_with_forms, base_url=base_url),
+                callback=self._on_form_auto_submitted,
             )
-        elif button_id == "btn-ai-excel":
-            if not RAW_FINDINGS_PATH.exists():
-                self.focus_log_tab()
-                self.log_message(
-                    f"[#38bdf8]File temuan belum tersedia untuk AI Synthesis: {RAW_FINDINGS_PATH}[/#38bdf8]"
-                )
-                self.notify("Jalankan Recon/Record dulu sebelum AI Synthesis.", severity="warning")
-                return
-            self.run_worker_command(
-                "AI + Excel",
-                [sys.executable, "-m", "src.ai.ai_synthesizer"],
+        elif choice == "custom_api":
+            self.push_screen(
+                CustomScenarioModal("api", default_url=self.get_target_url()),
+                callback=self._on_custom_api_submitted,
             )
-        elif button_id == "btn-auto-regression":
-            if not RAW_FINDINGS_PATH.exists():
-                self.focus_log_tab()
-                self.log_message(
-                    f"[#38bdf8]File temuan belum tersedia untuk Auto Regression: {RAW_FINDINGS_PATH}[/#38bdf8]"
-                )
-                self.notify("Belum ada data temuan untuk Auto Regression.", severity="warning")
-                return
+        elif choice == "custom_ui":
+            self.push_screen(
+                CustomScenarioModal("ui", default_url=self.get_target_url()),
+                callback=self._on_custom_ui_submitted,
+            )
+
+    def _on_suite_hub_choice(self, choice: str | None) -> None:
+        if choice is None or not self._ensure_idle_worker():
+            return
+        if not RAW_FINDINGS_PATH.exists():
+            self.focus_log_tab()
+            self.log_message(
+                f"[#38bdf8]File temuan belum tersedia: {RAW_FINDINGS_PATH}[/#38bdf8]"
+            )
+            self.notify("Jalankan Recon terlebih dahulu sebelum Suite.", severity="warning")
+            return
+        if choice == "regression":
             self.push_screen(
                 AutoRegressionModal(),
                 callback=self._on_auto_regression_submitted,
             )
-        elif button_id == "btn-perf-k6":
-            if not RAW_FINDINGS_PATH.exists():
-                self.focus_log_tab()
-                self.log_message(
-                    f"[#38bdf8]File temuan belum tersedia untuk Guarded Perf (k6): {RAW_FINDINGS_PATH}[/#38bdf8]"
-                )
-                self.notify("Jalankan Recon terlebih dahulu sebelum Perf k6.", severity="warning")
-                return
+        elif choice == "perf":
             self.push_screen(
                 PerfConfigModal(
                     default_vus=self._last_perf_config["vus"],
@@ -1192,15 +1284,67 @@ class QATuiApp(App):
                 ),
                 callback=self._on_perf_submitted,
             )
-        elif button_id == "btn-custom-api":
-            self.push_screen(
-                CustomScenarioModal("api", default_url=self.get_target_url()),
-                callback=self._on_custom_api_submitted,
+        elif choice == "full_suite":
+            vus = self._last_perf_config.get("vus", "10")
+            duration = self._last_perf_config.get("duration", "10")
+            self.run_worker_pipeline(
+                "Full Suite",
+                [
+                    (
+                        "Auto Regression (Pending)",
+                        [sys.executable, "-m", "src.workers.auto_runner", "--mode", "pending"],
+                    ),
+                    (
+                        f"Guarded Perf k6 ({vus} VUs/{duration}s)",
+                        [
+                            sys.executable,
+                            "-m",
+                            "src.workers.perf_runner",
+                            "--vus",
+                            vus,
+                            "--duration",
+                            duration,
+                        ],
+                    ),
+                ],
             )
-        elif button_id == "btn-custom-ui":
-            self.push_screen(
-                CustomScenarioModal("ui", default_url=self.get_target_url()),
-                callback=self._on_custom_ui_submitted,
+
+    def _on_report_hub_choice(self, choice: str | None) -> None:
+        if choice is None:
+            return
+        if choice == "open_excel":
+            self.open_excel_report()
+            return
+        if choice == "html_open":
+            self.export_and_open_html_report()
+            return
+        if choice == "archive_reset":
+            self.request_archive_reset()
+            return
+        if not self._ensure_idle_worker():
+            return
+        if not RAW_FINDINGS_PATH.exists():
+            self.focus_log_tab()
+            self.log_message(
+                f"[#38bdf8]File temuan belum tersedia: {RAW_FINDINGS_PATH}[/#38bdf8]"
+            )
+            self.notify("Jalankan Recon/Record dulu sebelum generate report.", severity="warning")
+            return
+        if choice == "excel_direct":
+            self.run_worker_command(
+                "Export Excel",
+                [sys.executable, "-m", "src.reporting.report_builder"],
+            )
+        elif choice == "ai_excel":
+            self.run_worker_command(
+                "AI + Excel",
+                [sys.executable, "-m", "src.ai.ai_synthesizer"],
+            )
+        elif choice == "ai_excel_html":
+            self.run_worker_pipeline(
+                "AI + Excel + HTML",
+                [("AI Synthesis + Excel", [sys.executable, "-m", "src.ai.ai_synthesizer"])],
+                on_success=self.export_and_open_html_report,
             )
 
     def _on_auto_regression_submitted(self, mode: str | None) -> None:
@@ -1341,8 +1485,10 @@ class QATuiApp(App):
         if payload is None or not self._ensure_idle_worker():
             return
         module = str(payload.get("module") or "General").strip() or "General"
-        title = str(payload.get("title") or "Manual Flow").strip() or "Manual Flow"
-        status = str(payload.get("status") or "Pass")
+        title = str(payload.get("title") or "Manual E2E Flow").strip() or "Manual E2E Flow"
+        status = str(payload.get("status") or "Auto")
+        test_type = str(payload.get("test_type") or "E2E")
+        capture_4xx = bool(payload.get("capture_4xx", True))
         role = str(payload.get("role") or "ADMIN")
         platform = str(payload.get("platform") or "LMS")
         finding_at = str(payload.get("finding_at") or "Internal QA")
@@ -1350,6 +1496,8 @@ class QATuiApp(App):
             "module": module,
             "title": title,
             "status": status,
+            "test_type": test_type,
+            "capture_4xx": capture_4xx,
             "role": role,
             "platform": platform,
             "finding_at": finding_at,
@@ -1366,6 +1514,9 @@ class QATuiApp(App):
             title,
             "--status",
             status,
+            "--test-type",
+            test_type,
+            "--capture-4xx" if capture_4xx else "--no-capture-4xx",
             "--role",
             role,
             "--platform",
@@ -1470,6 +1621,59 @@ class QATuiApp(App):
         label = "Custom API (Ad-hoc)" if endpoint else "Custom API (JSON)"
         self.run_worker_command(label, cmd)
 
+    def _on_form_auto_submitted(self, payload: dict | None) -> None:
+        if payload is None or not self._ensure_idle_worker():
+            return
+        url = str(payload.get("url") or "").strip()
+        mode = str(payload.get("mode") or "ui").strip().lower()
+        if not url or not is_valid_http_url(url):
+            self.notify("URL target tidak valid.", severity="error")
+            return
+
+        path_label = urlparse(url).path or "/"
+        if mode == "api":
+            method = str(payload.get("method") or "POST").upper()
+            body_obj = payload.get("payload") or {}
+            expected_status = str(payload.get("expected_status") or "200").strip() or "200"
+            expected_json_key = str(payload.get("expected_json_key") or "").strip()
+            cmd = [
+                sys.executable,
+                "-m",
+                "src.workers.custom_api_runner",
+                "--endpoint",
+                url,
+                "--method",
+                method,
+                "--expected-status",
+                expected_status,
+            ]
+            if body_obj:
+                cmd.extend(["--payload", json.dumps(body_obj, ensure_ascii=False)])
+            if expected_json_key:
+                cmd.extend(["--expected-json-key", expected_json_key])
+            self.run_worker_command(f"API Auto ({method} {path_label})", cmd)
+            return
+
+        fields = payload.get("fields") or []
+        cmd = [
+            sys.executable,
+            "-m",
+            "src.workers.form_auto_runner",
+            "--url",
+            url,
+            "--fields-json",
+            json.dumps(fields, ensure_ascii=False),
+        ]
+        if payload.get("expected_url_contains"):
+            cmd.extend(["--expected-url-contains", str(payload["expected_url_contains"])])
+        if payload.get("expected_text"):
+            cmd.extend(["--expected-text", str(payload["expected_text"])])
+        if payload.get("headed"):
+            cmd.append("--headed")
+        if payload.get("save_session"):
+            cmd.append("--save-session")
+        self.run_worker_command(f"Form Auto ({path_label})", cmd)
+
     def _on_custom_ui_submitted(self, payload: dict | None) -> None:
         if payload is None or not self._ensure_idle_worker():
             return
@@ -1477,6 +1681,7 @@ class QATuiApp(App):
         path = str(payload.get("path") or "").strip()
         expected_text = str(payload.get("expected_text") or "").strip()
         save_scenario = bool(payload.get("save_scenario"))
+        headed = bool(payload.get("headed"))
 
         if base_url and not is_valid_http_url(base_url):
             self.focus_log_tab()
@@ -1493,9 +1698,84 @@ class QATuiApp(App):
                 cmd.extend(["--expected-text", expected_text])
             if save_scenario:
                 cmd.append("--save-scenario")
+        if headed:
+            cmd.append("--headed")
 
         label = "Custom UI (Ad-hoc)" if path else "Custom UI (JSON)"
         self.run_worker_command(label, cmd)
+
+    @work(exclusive=True)
+    async def run_worker_pipeline(
+        self,
+        label: str,
+        steps: list[tuple[str, list[str]]],
+        on_success: Callable[[], None] | None = None,
+    ) -> None:
+        self.focus_log_tab()
+        self._worker_aborted = False
+        self._set_worker_state(True, f"Run: {label}")
+        succeeded = True
+
+        try:
+            for idx, (step_label, cmd) in enumerate(steps, start=1):
+                self._set_worker_state(True, f"{label} ({idx}/{len(steps)})")
+                self.log_message(
+                    f"[bold #38bdf8]>>> [{idx}/{len(steps)}] {step_label}:[/bold #38bdf8] {' '.join(cmd)}",
+                    plain_text=f">>> [{idx}/{len(steps)}] {step_label}: {' '.join(cmd)}",
+                )
+                proc = await asyncio.create_subprocess_exec(
+                    *cmd,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.STDOUT,
+                )
+                self._active_proc = proc
+                assert proc.stdout is not None
+                while True:
+                    line = await proc.stdout.readline()
+                    if not line:
+                        break
+                    decoded = line.decode("utf-8", errors="replace").rstrip()
+                    self.log_message(decoded, plain_text=decoded)
+
+                return_code = await proc.wait()
+                if self._worker_aborted:
+                    succeeded = False
+                    self.log_message(
+                        f"[bold #38bdf8]<<< {label} dihentikan oleh user.[/bold #38bdf8]",
+                        plain_text=f"<<< {label} dihentikan oleh user.",
+                    )
+                    self.notify(f"{label} dihentikan.", severity="warning")
+                    break
+                if return_code != 0:
+                    succeeded = False
+                    self.log_message(
+                        f"[bold #f8fafc]<<< {step_label} gagal (exit code {return_code}). Pipeline dihentikan.[/bold #f8fafc]",
+                        plain_text=f"<<< {step_label} gagal (exit code {return_code}). Pipeline dihentikan.",
+                    )
+                    self.notify(f"{step_label} gagal (exit code {return_code}).", severity="error")
+                    break
+
+            if succeeded:
+                self.log_message(
+                    f"[bold #38bdf8]<<< {label} selesai.[/bold #38bdf8]",
+                    plain_text=f"<<< {label} selesai.",
+                )
+                self.notify(f"{label} selesai.")
+        except Exception as exc:
+            succeeded = False
+            self.log_message(
+                f"[bold #f8fafc]Gagal menjalankan {label}: {exc}[/bold #f8fafc]",
+                plain_text=f"Gagal menjalankan {label}: {exc}",
+            )
+            self.notify(f"Error menjalankan {label}: {exc}", severity="error")
+        finally:
+            self._active_proc = None
+            self._worker_aborted = False
+            self._set_worker_state(False, "Idle")
+            self.refresh_summary_table()
+
+        if succeeded and on_success is not None:
+            on_success()
 
     @work(exclusive=True)
     async def run_worker_command(self, label: str, cmd: list[str]) -> None:
