@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#fcfcfc" />
+  <title>Setup &amp; Instalasi - QA TUI Orchestrator</title>
+  <link rel="stylesheet" href="guide.css" />
+</head>
+<body data-guide-root="..">
+  <a class="skip-link" href="#mainStage">Lewati ke Konten Utama</a>
+
+  <header class="site-header">
+    <div class="site-header-inner">
+      <nav class="floating-nav-pill" aria-label="Navigasi Utama">
+        <a href="../qa-tui-guide.html" class="brand-link">
+          <span class="brand-mark" aria-hidden="true">QA</span>
+          <span class="brand-name">QA TUI Orchestrator</span>
+        </a>
+
+        <div class="mode-switcher">
+          <a href="../qa-tui-guide.html" class="mode-link">Beranda</a>
+          <a href="setup.html" class="mode-link active" aria-current="page">Setup</a>
+          <a href="manual-e2e.html" class="mode-link">Manual E2E</a>
+          <a href="smart-automation.html" class="mode-link">Smart Inspect</a>
+          <a href="tui-hubs.html" class="mode-link">6 Tombol TUI</a>
+          <a href="cli-reference.html" class="mode-link">CLI &amp; Output</a>
+        </div>
+
+        <div class="header-actions">
+          <button type="button" class="nav-btn" id="searchTriggerBtn" aria-label="Cari di Panduan (Ctrl+K)">
+            <span>Cari</span>
+            <span class="kbd-hint">Ctrl+K</span>
+          </button>
+          <button type="button" class="nav-btn" id="themeToggleBtn" aria-pressed="false">Mode Gelap</button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <nav class="mobile-mode-bar" aria-label="Navigasi Mobile">
+    <a href="../qa-tui-guide.html" class="mode-link">Beranda</a>
+    <a href="setup.html" class="mode-link active" aria-current="page">Setup</a>
+    <a href="manual-e2e.html" class="mode-link">Manual E2E</a>
+    <a href="smart-automation.html" class="mode-link">Smart Inspect</a>
+    <a href="tui-hubs.html" class="mode-link">6 Tombol TUI</a>
+    <a href="cli-reference.html" class="mode-link">CLI &amp; Output</a>
+  </nav>
+
+  <main class="stage" id="mainStage" tabindex="-1">
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <a href="../qa-tui-guide.html">Beranda</a>
+      <span aria-hidden="true">/</span>
+      <span>01. Setup &amp; Instalasi</span>
+    </nav>
+
+    <header class="page-head">
+      <div class="page-head-row">
+        <div>
+          <h1>Setup &amp; Instalasi dari Nol</h1>
+          <p>Halaman ini khusus membahas persiapan environment Python, Chromium Playwright, konfigurasi <code>.env</code>, dan verifikasi instalasi.</p>
+        </div>
+        <div class="progress-pill" id="setupProgressPill">0 / 4 Selesai</div>
+      </div>
+    </header>
+
+    <section class="stack-list">
+      <article class="panel-card">
+        <div class="step-top">
+          <div class="step-title-row">
+            <span class="step-index">STEP 01</span>
+            <h2>Buat &amp; Aktifkan Virtual Environment</h2>
+          </div>
+          <label class="check-label" for="chk-step-1">
+            <input type="checkbox" id="chk-step-1" data-setup-step="1" />
+            <span>Selesai</span>
+          </label>
+        </div>
+        <p class="step-note">Pastikan Python 3.11+ sudah terpasang, lalu pilih sistem operasi kamu untuk menyalin perintah aktivasi virtualenv.</p>
+
+        <div class="os-tabs" role="tablist" aria-label="Pilih OS">
+          <button type="button" class="os-tab active" role="tab" aria-selected="true" data-os="win">Windows (PowerShell)</button>
+          <button type="button" class="os-tab" role="tab" aria-selected="false" data-os="unix">macOS / Linux</button>
+        </div>
+
+        <div class="os-panel active" id="os-win">
+          <div class="code-card">
+            <div class="code-head">
+              <span>PowerShell</span>
+              <button type="button" class="copy-btn" data-copy="python -m venv .venv&#10;.venv\Scripts\Activate.ps1">Salin</button>
+            </div>
+            <pre>python -m venv .venv
+.venv\Scripts\Activate.ps1</pre>
+          </div>
+        </div>
+
+        <div class="os-panel" id="os-unix">
+          <div class="code-card">
+            <div class="code-head">
+              <span>Bash / Zsh</span>
+              <button type="button" class="copy-btn" data-copy="python3 -m venv .venv&#10;source .venv/bin/activate">Salin</button>
+            </div>
+            <pre>python3 -m venv .venv
+source .venv/bin/activate</pre>
+          </div>
+        </div>
+      </article>
+
+      <article class="panel-card">
+        <div class="step-top">
+          <div class="step-title-row">
+            <span class="step-index">STEP 02</span>
+            <h2>Install Dependencies &amp; Browser Chromium</h2>
+          </div>
+          <label class="check-label" for="chk-step-2">
+            <input type="checkbox" id="chk-step-2" data-setup-step="2" />
+            <span>Selesai</span>
+          </label>
+        </div>
+        <p class="step-note">Memasang paket inti dari <code>requirements.txt</code> (Textual, Playwright, Pydantic, OpenPyXL, Google GenAI, Pytest) beserta binary Chromium.</p>
+        <div class="code-card">
+          <div class="code-head">
+            <span>Terminal</span>
+            <button type="button" class="copy-btn" data-copy="pip install -r requirements.txt&#10;playwright install chromium">Salin</button>
+          </div>
+          <pre>pip install -r requirements.txt
+playwright install chromium</pre>
+        </div>
+      </article>
+
+      <article class="panel-card" id="step-env">
+        <div class="step-top">
+          <div class="step-title-row">
+            <span class="step-index">STEP 03</span>
+            <h2>Siapkan File <code>.env</code> (Opsional untuk AI Synthesis)</h2>
+          </div>
+          <label class="check-label" for="chk-step-3">
+            <input type="checkbox" id="chk-step-3" data-setup-step="3" />
+            <span>Selesai</span>
+          </label>
+        </div>
+        <p class="step-note">Salin konfigurasi berikut ke file <code>.env</code> di root proyek. Tanpa API key pun, fitur Recon, Manual E2E, Smart Automation, dan Export Excel/HTML tetap bisa dijalankan penuh.</p>
+        <div class="code-card">
+          <div class="code-head">
+            <span>Template .env (mengacu pada .env.example)</span>
+            <button type="button" class="copy-btn" data-copy="AI_PROVIDER=auto&#10;GEMINI_API_KEY=isi_api_key_gemini_kamu&#10;GEMINI_MODEL=gemini-2.5-flash">Salin</button>
+          </div>
+          <pre># AI Provider: auto | claude | gemini
+AI_PROVIDER=auto
+
+# Opsi A: Gemini
+GEMINI_API_KEY=isi_api_key_gemini_kamu
+GEMINI_MODEL=gemini-2.5-flash
+
+# Opsi B: Claude (hapus tanda # jika ingin memakai Claude)
+# ANTHROPIC_BASE_URL=https://api.anthropic.com/v1
+# ANTHROPIC_AUTH_TOKEN=isi_token_anthropic_kamu
+# CLAUDE_MODEL=claude-sonnet-4-20250514</pre>
+        </div>
+      </article>
+
+      <article class="panel-card">
+        <div class="step-top">
+          <div class="step-title-row">
+            <span class="step-index">STEP 04</span>
+            <h2>Verifikasi Unit Test &amp; Jalankan TUI</h2>
+          </div>
+          <label class="check-label" for="chk-step-4">
+            <input type="checkbox" id="chk-step-4" data-setup-step="4" />
+            <span>Selesai</span>
+          </label>
+        </div>
+        <p class="step-note">Jalankan smoke unit test untuk memastikan seluruh modul siap, lalu buka aplikasi TUI utama.</p>
+        <div class="code-card">
+          <div class="code-head">
+            <span>Verifikasi &amp; Mulai</span>
+            <button type="button" class="copy-btn" data-copy="python -m pytest tests/test_smoke_unit.py -q&#10;python -m src.tui.app">Salin</button>
+          </div>
+          <pre>python -m pytest tests/test_smoke_unit.py -q
+python -m src.tui.app</pre>
+        </div>
+      </article>
+    </section>
+
+    <nav class="page-pager" aria-label="Navigasi Halaman">
+      <a href="../qa-tui-guide.html" class="pager-link">
+        <span class="pager-dir">Sebelumnya</span>
+        <span class="pager-title">Beranda Panduan</span>
+      </a>
+      <a href="manual-e2e.html" class="pager-link pager-next">
+        <span class="pager-dir">Selanjutnya</span>
+        <span class="pager-title">02. Manual E2E &amp; Error Evidence</span>
+      </a>
+    </nav>
+  </main>
+
+  <footer class="site-footer">
+    <div class="site-footer-inner">
+      <div class="footer-top">
+        <div>
+          <div class="footer-title">QA TUI ORCHESTRATOR</div>
+          <p class="footer-desc">Halaman 01: Setup &amp; Instalasi dari nol dengan perintah siap copy-paste.</p>
+        </div>
+        <div>
+          <div class="footer-col-title">Halaman Lainnya</div>
+          <ul class="footer-links">
+            <li><a href="../qa-tui-guide.html">Beranda</a></li>
+            <li><a href="manual-e2e.html">02. Manual E2E Recorder</a></li>
+            <li><a href="smart-automation.html">03. Smart Path Inspector</a></li>
+            <li><a href="tui-hubs.html">04. Peta 6 Tombol TUI</a></li>
+            <li><a href="cli-reference.html">05. CLI, Output &amp; Shortcuts</a></li>
+          </ul>
+        </div>
+        <div>
+          <div class="footer-col-title">Quick Info</div>
+          <ul class="footer-links">
+            <li><span>File: <code>docs/guide/setup.html</code></span></li>
+            <li><span>Tekan <code>Ctrl+K</code> untuk cari topik</span></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>QA TUI Orchestrator Documentation</span>
+        <span>01 / Setup &amp; Instalasi</span>
+      </div>
+    </div>
+  </footer>
+
+  <div class="search-backdrop" id="searchBackdrop" role="dialog" aria-modal="true" aria-label="Pencarian Panduan">
+    <div class="search-dialog">
+      <div class="search-head">
+        <input type="search" class="search-input" id="searchInput" placeholder="Cari topik lintas halaman..." autocomplete="off" />
+        <button type="button" class="inline-copy-btn" id="searchCloseBtn">ESC</button>
+      </div>
+      <div class="search-results" id="searchResults"></div>
+    </div>
+  </div>
+
+  <script src="guide.js"></script>
+</body>
+</html>

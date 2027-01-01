@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#fcfcfc" />
+  <title>Peta 6 Tombol Inti TUI - QA TUI Orchestrator</title>
+  <link rel="stylesheet" href="guide.css" />
+</head>
+<body data-guide-root="..">
+  <a class="skip-link" href="#mainStage">Lewati ke Konten Utama</a>
+
+  <header class="site-header">
+    <div class="site-header-inner">
+      <nav class="floating-nav-pill" aria-label="Navigasi Utama">
+        <a href="../qa-tui-guide.html" class="brand-link">
+          <span class="brand-mark" aria-hidden="true">QA</span>
+          <span class="brand-name">QA TUI Orchestrator</span>
+        </a>
+
+        <div class="mode-switcher">
+          <a href="../qa-tui-guide.html" class="mode-link">Beranda</a>
+          <a href="setup.html" class="mode-link">Setup</a>
+          <a href="manual-e2e.html" class="mode-link">Manual E2E</a>
+          <a href="smart-automation.html" class="mode-link">Smart Inspect</a>
+          <a href="tui-hubs.html" class="mode-link active" aria-current="page">6 Tombol TUI</a>
+          <a href="cli-reference.html" class="mode-link">CLI &amp; Output</a>
+        </div>
+
+        <div class="header-actions">
+          <button type="button" class="nav-btn" id="searchTriggerBtn" aria-label="Cari di Panduan (Ctrl+K)">
+            <span>Cari</span>
+            <span class="kbd-hint">Ctrl+K</span>
+          </button>
+          <button type="button" class="nav-btn" id="themeToggleBtn" aria-pressed="false">Mode Gelap</button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <nav class="mobile-mode-bar" aria-label="Navigasi Mobile">
+    <a href="../qa-tui-guide.html" class="mode-link">Beranda</a>
+    <a href="setup.html" class="mode-link">Setup</a>
+    <a href="manual-e2e.html" class="mode-link">Manual E2E</a>
+    <a href="smart-automation.html" class="mode-link">Smart Inspect</a>
+    <a href="tui-hubs.html" class="mode-link active" aria-current="page">6 Tombol TUI</a>
+    <a href="cli-reference.html" class="mode-link">CLI &amp; Output</a>
+  </nav>
+
+  <main class="stage" id="mainStage" tabindex="-1">
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <a href="../qa-tui-guide.html">Beranda</a>
+      <span aria-hidden="true">/</span>
+      <span>04. Peta 6 Tombol Inti TUI</span>
+    </nav>
+
+    <header class="page-head">
+      <h1>Peta 6 Tombol Inti TUI</h1>
+      <p>Halaman ini khusus memetakan fungsi setiap tombol pada sidebar kiri TUI dan urutan alur kerja QA dari awal hingga laporan.</p>
+    </header>
+
+    <section class="section-block">
+      <h2>Daftar 6 Tombol Hub</h2>
+      <p class="section-desc">
+        Seluruh fitur dikelompokkan menjadi 6 hub agar sidebar TUI tetap ringkas dan bebas scroll panjang.
+      </p>
+
+      <div class="two-col">
+        <article class="panel-card">
+          <div class="step-top">
+            <h3>01. Setup &amp; Auth Hub</h3>
+            <code>#btn-hub-setup</code>
+          </div>
+          <ul class="clean-list">
+            <li><strong>Auth (Login Manual Chrome)</strong>Login manual termasuk SSO/OTP; menyimpan <code>session.json</code>, <code>session_storage.json</code>, dan <code>post_auth_url</code>.</li>
+            <li><strong>Setup Project &amp; Doc Acuan</strong>Atur Environment, Release Wave, QA PIC, serta link staging/doc acuan.</li>
+            <li><strong>Clear Session (Switch Guest)</strong>Menghapus sesi tersimpan untuk uji akses tanpa login.</li>
+          </ul>
+        </article>
+
+        <article class="panel-card">
+          <div class="step-top">
+            <h3>02. Recon Scan</h3>
+            <code>#btn-recon</code>
+          </div>
+          <ul class="clean-list">
+            <li><strong>Read-Only Crawl (1 Klik)</strong>Memetakan halaman, console error, network error (&gt;= 400), mobile overflow (375x812), dan form DOM.</li>
+            <li><strong>Redirect Pasca-Login</strong>Jika start URL masih <code>/login</code> saat sesi aktif, otomatis dialihkan ke <code>post_auth_url</code> tersimpan.</li>
+          </ul>
+        </article>
+
+        <article class="panel-card">
+          <div class="step-top">
+            <h3>03. Manual QA Hub</h3>
+            <code>#btn-hub-manual</code>
+          </div>
+          <ul class="clean-list">
+            <li><strong>Record Manual E2E</strong>Merekam alur lintas halaman, status <code>Auto</code>, tangkap error + response body + QA Evidence Banner.</li>
+            <li><strong>Tambah Bug / Missed Req</strong>Form terstruktur lengkap dengan prioritas, platform, assignee, dan referensi Taiga.</li>
+            <li><strong>Audit Formula / Log CRUD</strong>Verifikasi rumus analitik atau matriks hak akses RBAC langsung ke laporan.</li>
+          </ul>
+        </article>
+
+        <article class="panel-card">
+          <div class="step-top">
+            <h3>04. Custom Test Hub</h3>
+            <code>#btn-hub-custom</code>
+          </div>
+          <ul class="clean-list">
+            <li><strong>Smart Automation (Inspect Path)</strong>Deteksi variabel form UI atau API endpoint otomatis tanpa wajib Recon dulu.</li>
+            <li><strong>Custom API &amp; Custom UI</strong>Uji endpoint (5 HTTP method) dan UI headless/headed dari ad-hoc maupun JSON.</li>
+            <li><strong>Buka Folder Scenario Data</strong>Buka <code>tests/data/</code> langsung di File Explorer.</li>
+          </ul>
+        </article>
+
+        <article class="panel-card">
+          <div class="step-top">
+            <h3>05. Auto &amp; Perf Suite</h3>
+            <code>#btn-hub-suite</code>
+          </div>
+          <ul class="clean-list">
+            <li><strong>Auto Regression</strong>Eksekusi pytest + Playwright untuk skenario Pending, Fail, atau Semua.</li>
+            <li><strong>Guarded Performance (k6)</strong>Uji beban GET read-only terukur dengan VUs dan durasi yang bisa diatur.</li>
+            <li><strong>Full Suite Pipeline</strong>Jalankan Regression lalu otomatis lanjut ke Perf k6 dalam 1 klik.</li>
+          </ul>
+        </article>
+
+        <article class="panel-card">
+          <div class="step-top">
+            <h3>06. Report &amp; Data Hub</h3>
+            <code>#btn-hub-report</code>
+          </div>
+          <ul class="clean-list">
+            <li><strong>AI Synthesis + Excel + HTML</strong>Perkaya test case via Gemini, bangun Excel, lalu buka <code>QA_Report.html</code>.</li>
+            <li><strong>Export Direct &amp; Copy Issue MD</strong>Export tanpa AI, dan salin bug Markdown dari detail temuan (tekan <code>Enter</code>).</li>
+            <li><strong>Archive &amp; Reset Findings</strong>Arsipkan sesi lama ke <code>output/archive/&lt;timestamp&gt;/</code> sebelum pindah target.</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <nav class="page-pager" aria-label="Navigasi Halaman">
+      <a href="smart-automation.html" class="pager-link">
+        <span class="pager-dir">Sebelumnya</span>
+        <span class="pager-title">03. Smart Path Inspector</span>
+      </a>
+      <a href="cli-reference.html" class="pager-link pager-next">
+        <span class="pager-dir">Selanjutnya</span>
+        <span class="pager-title">05. CLI, Output &amp; Shortcuts</span>
+      </a>
+    </nav>
+  </main>
+
+  <footer class="site-footer">
+    <div class="site-footer-inner">
+      <div class="footer-top">
+        <div>
+          <div class="footer-title">QA TUI ORCHESTRATOR</div>
+          <p class="footer-desc">Halaman 04: Peta lengkap 6 tombol inti pada sidebar TUI.</p>
+        </div>
+        <div>
+          <div class="footer-col-title">Halaman Lainnya</div>
+          <ul class="footer-links">
+            <li><a href="../qa-tui-guide.html">Beranda</a></li>
+            <li><a href="setup.html">01. Setup &amp; Instalasi</a></li>
+            <li><a href="manual-e2e.html">02. Manual E2E Recorder</a></li>
+            <li><a href="smart-automation.html">03. Smart Path Inspector</a></li>
+            <li><a href="cli-reference.html">05. CLI, Output &amp; Shortcuts</a></li>
+          </ul>
+        </div>
+        <div>
+          <div class="footer-col-title">Quick Info</div>
+          <ul class="footer-links">
+            <li><span>File: <code>docs/guide/tui-hubs.html</code></span></li>
+            <li><span>Entry: <code>src/tui/app.py</code></span></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>QA TUI Orchestrator Documentation</span>
+        <span>04 / Peta 6 Tombol Inti TUI</span>
+      </div>
+    </div>
+  </footer>
+
+  <div class="search-backdrop" id="searchBackdrop" role="dialog" aria-modal="true" aria-label="Pencarian Panduan">
+    <div class="search-dialog">
+      <div class="search-head">
+        <input type="search" class="search-input" id="searchInput" placeholder="Cari topik lintas halaman..." autocomplete="off" />
+        <button type="button" class="inline-copy-btn" id="searchCloseBtn">ESC</button>
+      </div>
+      <div class="search-results" id="searchResults"></div>
+    </div>
+  </div>
+
+  <script src="guide.js"></script>
+</body>
+</html>
