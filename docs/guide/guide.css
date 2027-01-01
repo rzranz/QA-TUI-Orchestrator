@@ -49,6 +49,7 @@
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+html.dark,
 body.dark {
   --color-canvas: #0d1015;
   --color-surface: #151921;
@@ -281,6 +282,14 @@ code {
   margin: 0 auto;
   padding: var(--space-6) var(--space-4) var(--space-8);
   flex: 1;
+}
+
+.stage-enter {
+  animation: stageFadeIn 0.2s var(--ease-out);
+}
+@keyframes stageFadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 /* Breadcrumb */
@@ -917,7 +926,7 @@ kbd {
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  *, *::before, *::after { transition: none !important; }
+  *, *::before, *::after { transition: none !important; animation: none !important; }
 }
 
 @media (max-width: 980px) {

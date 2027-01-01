@@ -1,55 +1,10 @@
-<!doctype html>
-<html lang="id">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#fcfcfc" />
-  <title>CLI, Output &amp; Shortcuts - QA TUI Orchestrator</title>
-  <link rel="stylesheet" href="guide.css" />
-</head>
-<body data-guide-root="..">
-  <a class="skip-link" href="#mainStage">Lewati ke Konten Utama</a>
+window.GUIDE_PAGES = window.GUIDE_PAGES || {};
 
-  <header class="site-header">
-    <div class="site-header-inner">
-      <nav class="floating-nav-pill" aria-label="Navigasi Utama">
-        <a href="index.html" class="brand-link">
-          <span class="brand-mark" aria-hidden="true">QA</span>
-          <span class="brand-name">QA TUI Orchestrator</span>
-        </a>
-
-        <div class="mode-switcher">
-          <a href="index.html" class="mode-link">Beranda</a>
-          <a href="setup.html" class="mode-link">Setup</a>
-          <a href="manual-e2e.html" class="mode-link">Manual E2E</a>
-          <a href="smart-automation.html" class="mode-link">Smart Inspect</a>
-          <a href="tui-hubs.html" class="mode-link">6 Tombol TUI</a>
-          <a href="cli-reference.html" class="mode-link active" aria-current="page">CLI &amp; Output</a>
-        </div>
-
-        <div class="header-actions">
-          <button type="button" class="nav-btn" id="searchTriggerBtn" aria-label="Cari di Panduan (Ctrl+K)">
-            <span>Cari</span>
-            <span class="kbd-hint">Ctrl+K</span>
-          </button>
-          <button type="button" class="nav-btn" id="themeToggleBtn" aria-pressed="false">Mode Gelap</button>
-        </div>
-      </nav>
-    </div>
-  </header>
-
-  <nav class="mobile-mode-bar" aria-label="Navigasi Mobile">
-    <a href="index.html" class="mode-link">Beranda</a>
-    <a href="setup.html" class="mode-link">Setup</a>
-    <a href="manual-e2e.html" class="mode-link">Manual E2E</a>
-    <a href="smart-automation.html" class="mode-link">Smart Inspect</a>
-    <a href="tui-hubs.html" class="mode-link">6 Tombol TUI</a>
-    <a href="cli-reference.html" class="mode-link active" aria-current="page">CLI &amp; Output</a>
-  </nav>
-
-  <main class="stage" id="mainStage" tabindex="-1">
+window.GUIDE_PAGES['cli'] = {
+  title: 'CLI, Output & Shortcuts - QA TUI Orchestrator',
+  render: () => `
     <nav class="breadcrumb" aria-label="Breadcrumb">
-      <a href="index.html">Beranda</a>
+      <a href="#/">Beranda</a>
       <span aria-hidden="true">/</span>
       <span>05. CLI, Output &amp; Shortcuts</span>
     </nav>
@@ -172,59 +127,14 @@ python -m src.reporting.html_report_builder</pre>
     </section>
 
     <nav class="page-pager" aria-label="Navigasi Halaman">
-      <a href="tui-hubs.html" class="pager-link">
+      <a href="#/tui-hubs" class="pager-link">
         <span class="pager-dir">Sebelumnya</span>
         <span class="pager-title">04. Peta 6 Tombol Inti TUI</span>
       </a>
-      <a href="index.html" class="pager-link pager-next">
+      <a href="#/" class="pager-link pager-next">
         <span class="pager-dir">Kembali</span>
         <span class="pager-title">Beranda Panduan</span>
       </a>
     </nav>
-  </main>
-
-  <footer class="site-footer">
-    <div class="site-footer-inner">
-      <div class="footer-top">
-        <div>
-          <div class="footer-title">QA TUI ORCHESTRATOR</div>
-          <p class="footer-desc">Halaman 05: Perintah CLI mandiri, peta file output, dan keyboard shortcuts.</p>
-        </div>
-        <div>
-          <div class="footer-col-title">Halaman Lainnya</div>
-          <ul class="footer-links">
-            <li><a href="index.html">Beranda</a></li>
-            <li><a href="setup.html">01. Setup &amp; Instalasi</a></li>
-            <li><a href="manual-e2e.html">02. Manual E2E Recorder</a></li>
-            <li><a href="smart-automation.html">03. Smart Path Inspector</a></li>
-            <li><a href="tui-hubs.html">04. Peta 6 Tombol TUI</a></li>
-          </ul>
-        </div>
-        <div>
-          <div class="footer-col-title">Quick Info</div>
-          <ul class="footer-links">
-            <li><span>File: <code>docs/guide/cli-reference.html</code></span></li>
-            <li><span>Tekan <code>Ctrl+K</code> untuk cari lintas halaman</span></li>
-          </ul>
-        </div>
-      </div>
-      <div class="footer-bottom">
-        <span>QA TUI Orchestrator Documentation</span>
-        <span>05 / CLI, Output &amp; Shortcuts</span>
-      </div>
-    </div>
-  </footer>
-
-  <div class="search-backdrop" id="searchBackdrop" role="dialog" aria-modal="true" aria-label="Pencarian Panduan">
-    <div class="search-dialog">
-      <div class="search-head">
-        <input type="search" class="search-input" id="searchInput" placeholder="Cari topik lintas halaman..." autocomplete="off" />
-        <button type="button" class="inline-copy-btn" id="searchCloseBtn">ESC</button>
-      </div>
-      <div class="search-results" id="searchResults"></div>
-    </div>
-  </div>
-
-  <script src="guide.js"></script>
-</body>
-</html>
+  `
+};
